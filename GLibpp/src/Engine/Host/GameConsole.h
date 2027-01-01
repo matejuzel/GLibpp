@@ -5,6 +5,7 @@
 #include "Console.h"
 #include "ConsoleStorage.h"
 #include "ConsoleView.h"
+#include "FrameMeasurement.h"
 #include "InputState.h"
 #include "Keymap.h"
 #include "Log.h"
@@ -45,6 +46,13 @@ namespace GLibpp::Host
         static constexpr double kSeconds = 1.0;
 
         LogicTimes finished;
+        // usek od startMeasuring
+        double measuredSeconds = 0.0;
+        double measuringStart = -1.0;   // zaporny = zadny krok useku jeste nebyl
+        double measuredSumMs = 0.0;
+        double measuredLongestMs = 0.0;
+        uint32_t measuredSteps = 0;
+
         double windowStart = -1.0;   // zaporny = okno jeste nezacalo
         double sumMs = 0.0;
         double longestMs = 0.0;
@@ -69,11 +77,45 @@ namespace GLibpp::Host
             sumMs += ms;
             longestMs = (std::max)(longestMs, ms);
             ++steps;
+            addMeasured(begin, ms);
+        }
+
+        // Od ted scita kroky pro measured(), nejdele seconds od prvniho z nich.
+        void startMeasuring(double seconds) noexcept
+        {
+            measuredSeconds = seconds;
+            measuringStart = -1.0;
+            measuredSumMs = 0.0;
+            measuredLongestMs = 0.0;
+            measuredSteps = 0;
+        }
+
+        // Kroky useku od startMeasuring; zadny = nuly.
+        LogicTimes measured() const noexcept
+        {
+            return { .averageMs = measuredSteps > 0 ? measuredSumMs / measuredSteps : 0.0, .longestMs = measuredLongestMs };
         }
 
         LogicTimes last() const noexcept
         {
             return finished;
+        }
+
+    private:
+
+        void addMeasured(double begin, double ms) noexcept
+        {
+            if (measuringStart < 0.0)
+            {
+                measuringStart = begin;
+            }
+            if (begin - measuringStart >= measuredSeconds)
+            {
+                return;
+            }
+            measuredSumMs += ms;
+            measuredLongestMs = (std::max)(measuredLongestMs, ms);
+            ++measuredSteps;
         }
     };
 
@@ -107,8 +149,19 @@ namespace GLibpp::Host
         std::function<void()> changeRender;
 
         std::atomic<bool>* splitView = nullptr;
+        std::atomic<bool>* fpsCounter = nullptr;
         std::function<Render::FrameRates()> frameRates;   // rychlost kresleni za posledni sekundu
         std::function<LogicTimes()> logicTimes;
+
+        // Mereni useku (measure): measure ho spusti pod cislem id, measured vrati
+        // posledni hotovy vysledek (pozna se podle id).
+        std::function<void(uint32_t id, double seconds)> measure;
+        std::function<Core::FrameMeasurementResult()> measured;
+        std::function<LogicTimes()> measuredLogic;
+
+        // dalsi varovani nebo chyba pro show log (false = zadne neceka) a kolik se jich ztratilo
+        std::function<bool(std::string& line)> nextLogLine;
+        std::function<uint32_t()> missedLogLines;
         std::string telemetryOutput;   // kam jde CSV telemetrie, pro napovedu; prazdne = nikam
 
         const Render::ConsoleFeedback* feedback = nullptr;
@@ -142,6 +195,8 @@ namespace GLibpp::Host
             std::optional<uint32_t> number;   // radek souboru s prikazy
             std::string answer;
             float wait = 0.0f;                // s, prikaz wait
+            uint32_t measuring = 0;           // cislo mereni, na ktere ceka (measure); 0 = nemeri
+            float measureLeft = 0.0f;         // s, pak uz na vysledek neceka
             uint32_t executed = 0;
             bool lastFailed = false;
             bool failed = false;
@@ -174,6 +229,8 @@ namespace GLibpp::Host
         std::vector<Shortcut> aliases;      // prikaz alias
         std::vector<StartValue> startValues;
         std::string lastAnswer;             // pro Ctrl+C
+        uint32_t lastMeasurement = 0;       // cislo posledniho spusteneho mereni
+        std::deque<std::string> log;        // posledni varovani a chyby (show log)
         bool quit = false;
         bool openBefore = false;
         bool renderingChanges = false;
@@ -183,6 +240,10 @@ namespace GLibpp::Host
 
         // Snimek ma ukazat stav po predchozich prikazech, a ten se kresli az o par kroku pozdeji.
         static constexpr float kScreenshotDelay = 0.25f;   // s
+
+        // Jak dlouho po konci useku jeste cekat na vysledek mereni.
+        static constexpr float kMeasurementDelay = 5.0f;   // s
+
         enum class Shot { None, Delayed, Writing };
         Shot shot = Shot::None;
         std::string shotName;
@@ -200,6 +261,11 @@ namespace GLibpp::Host
                 .parameters = "[slova]",
                 .description = "seznam příkazů; se slovem jen ty, které ho mají ve jméně nebo popisu",
             }, [this](World&, const CommandArguments& arguments, CommandOutput& out) { help(arguments, out); });
+            for (const char* const name : { "help", "?" })
+            {
+                table.add({ .name = name, .parameters = "[slova]", .description = "totéž co show help", .listed = false },
+                    [this](World&, const CommandArguments& arguments, CommandOutput& out) { help(arguments, out); });
+            }
             table.add({ .name = "show settings", .description = "všechna nastavení a jejich hodnoty" },
                 [this](World& world, const CommandArguments&, CommandOutput& out)
                 {
@@ -210,16 +276,16 @@ namespace GLibpp::Host
                 });
             table.add({
                 .name = "reset",
-                .parameters = "nastavení | all",
+                .parameters = "<nastavení> | all",
                 .description = "vrátí hodnotu, se kterou program začal",
             }, [this](World& world, const CommandArguments& arguments, CommandOutput& out) { reset(world, arguments, out); });
-            table.add({ .name = "wait", .parameters = "sekundy", .description = "pozdrží další příkazy za sebou nebo ze souboru" },
+            table.add({ .name = "wait", .parameters = "<sekundy>", .description = "pozdrží další příkazy za sebou nebo ze souboru" },
                 [this](World&, const CommandArguments& arguments, CommandOutput& out)
                 {
                     float seconds = 0.0f;
                     if (arguments.count() != 1 || !arguments.number(0, seconds) || seconds < 0.0f)
                     {
-                        out.fail("čekám: sekundy");
+                        out.fail("čekám: <sekundy>");
                         return;
                     }
                     running->wait = seconds;
@@ -235,6 +301,7 @@ namespace GLibpp::Host
             addScriptCommands();
             addShortcutCommands();
             addRenderingCommands();
+            addMeasuringCommands();
             if (links.copyText)
             {
                 table.add({
@@ -253,14 +320,14 @@ namespace GLibpp::Host
         {
             table.add({
                 .name = "exec",
-                .parameters = "soubor [stop]",
+                .parameters = "<soubor> [stop]",
                 .description = "provede příkazy ze souboru, jeden na řádku; # začíná poznámku, se stop skončí první chybou",
             }, [this](World&, const CommandArguments& arguments, CommandOutput& out)
             {
                 const bool stops = arguments.count() == 2 && arguments.text(1) == "stop";
                 if (arguments.count() != 1 && !stops)
                 {
-                    out.fail("čekám: soubor [stop]");
+                    out.fail("čekám: <soubor> [stop]");
                     return;
                 }
                 const std::string name(arguments.text(0));
@@ -283,12 +350,12 @@ namespace GLibpp::Host
             table.describeCategory("load", "načte ze souboru");
             table.add({
                 .name = "save view",
-                .parameters = "jméno",
+                .parameters = "<jméno>",
                 .description = "uloží současná nastavení hry, třeba kameru, pod jménem",
             }, [this](World& world, const CommandArguments& arguments, CommandOutput& out) { saveView(world, arguments, out); });
             table.add({
                 .name = "load view",
-                .parameters = "jméno",
+                .parameters = "<jméno>",
                 .description = "vrátí nastavení uložená příkazem save view",
                 .choices = storage.names("views"),
             }, [this](World&, const CommandArguments& arguments, CommandOutput& out)
@@ -308,7 +375,7 @@ namespace GLibpp::Host
         {
             table.add({
                 .name = "bind",
-                .parameters = "klávesa \"příkazy\"",
+                .parameters = "<klávesa> \"<příkazy>\"",
                 .description = "klávesa provede příkazy, když je konzole zavřená; třeba bind F5 \"set vsync toggle\". Hra klávesu dostane taky",
             }, [this](World&, const CommandArguments& arguments, CommandOutput& out)
             {
@@ -316,13 +383,13 @@ namespace GLibpp::Host
                 const bool added = arguments.count() == 2 && bind(key, std::string(arguments.text(1)));
                 if (!added)
                 {
-                    out.fail("čekám: klávesa \"příkazy\"; klávesy F1 až F12, A až Z, 0 až 9, NUM0 až NUM9");
+                    out.fail("čekám: <klávesa> \"<příkazy>\"; klávesy F1 až F12, A až Z, 0 až 9, NUM0 až NUM9");
                     return;
                 }
                 warnAboutGameKey(key, out);
                 saveShortcuts(out);
             });
-            table.add({ .name = "unbind", .parameters = "klávesa", .description = "zruší bind" },
+            table.add({ .name = "unbind", .parameters = "<klávesa>", .description = "zruší bind" },
                 [this](World&, const CommandArguments& arguments, CommandOutput& out)
                 {
                     const Input::KeyMap key = Input::keyFromName(arguments.text(0));
@@ -336,7 +403,7 @@ namespace GLibpp::Host
                 });
             table.add({
                 .name = "alias",
-                .parameters = "jméno \"příkazy\"",
+                .parameters = "<jméno> \"<příkazy>\"",
                 .description = "nový příkaz ze starých; třeba alias fotka \"wait 2 && save screenshot\"",
             }, [this](World&, const CommandArguments& arguments, CommandOutput& out)
             {
@@ -344,12 +411,12 @@ namespace GLibpp::Host
                 const bool added = arguments.count() == 2 && addAlias(name, std::string(arguments.text(1)));
                 if (!added)
                 {
-                    out.fail("čekám: jméno \"příkazy\"; jméno je jedno slovo a nesmí už něco znamenat");
+                    out.fail("čekám: <jméno> \"<příkazy>\"; jméno je jedno slovo a nesmí už něco znamenat");
                     return;
                 }
                 saveShortcuts(out);
             });
-            table.add({ .name = "unalias", .parameters = "jméno", .description = "zruší alias" },
+            table.add({ .name = "unalias", .parameters = "<jméno>", .description = "zruší alias" },
                 [this](World&, const CommandArguments& arguments, CommandOutput& out)
                 {
                     const std::string name(arguments.text(0));
@@ -437,23 +504,8 @@ namespace GLibpp::Host
                 const std::string csv = links.telemetryOutput.empty() ? "" : ", po skončení měření CSV " + links.telemetryOutput;
                 addRenderSetting("telemetry", "měří, kde snímky a kroky logiky tráví čas: souhrn do hlášení" + csv, &RenderSettings::telemetry, 0, 1);
             }
-            if (links.splitView)
-            {
-                table.addSetting({
-                    .name = "splitview",
-                    .parameters = "on | off",
-                    .description = "vpravo živá hloubka a mapa stínů, jako klávesa F8",
-                    .choices = { "on", "off", "toggle" },
-                    .partOfView = false,
-                }, [this](World&) { return std::string(*links.splitView ? "on" : "off"); },
-                    [this](World&, const CommandArguments& arguments)
-                    {
-                        bool on = *links.splitView;
-                        const bool valid = arguments.count() == 1 && arguments.flag(0, on);
-                        *links.splitView = on;
-                        return valid;
-                    });
-            }
+            addSwitch("splitview", "vpravo živá hloubka a mapa stínů, jako klávesa F8", links.splitView);
+            addSwitch("fpscounter", "počet snímků za sekundu vlevo nahoře v obraze, pod otevřenou konzolí není vidět", links.fpsCounter);
             if (links.frameRates)
             {
                 table.add({ .name = "show fps", .description = "rychlost kreslení a kroku logiky za poslední sekundu a čím se kreslí" },
@@ -478,6 +530,173 @@ namespace GLibpp::Host
             }
         }
 
+        // Prepinac, ktery vykreslovani cte kazdy snimek; nullptr = neni.
+        void addSwitch(std::string name, std::string description, std::atomic<bool>* value)
+        {
+            if (!value)
+            {
+                return;
+            }
+            table.addSetting({
+                .name = std::move(name),
+                .parameters = "on | off | toggle",
+                .description = std::move(description),
+                .choices = { "on", "off", "toggle" },
+                .partOfView = false,
+            }, [value](World&) { return std::string(*value ? "on" : "off"); },
+                [value](World&, const CommandArguments& arguments)
+                {
+                    bool on = *value;
+                    const bool valid = arguments.count() == 1 && arguments.flag(0, on);
+                    *value = on;
+                    return valid;
+                });
+        }
+
+        void addMeasuringCommands()
+        {
+            if (links.measure && links.measured)
+            {
+                table.add({
+                    .name = "measure",
+                    .parameters = "<sekundy>",
+                    .description = "změří rychlost kreslení a kroku logiky za celý úsek, další příkazy počkají;"
+                                   " třeba set backend d3d12 && wait 3 && measure 10",
+                }, [this](World&, const CommandArguments& arguments, CommandOutput& out) { startMeasuring(arguments, out); });
+            }
+            if (links.frameRates)
+            {
+                table.add({ .name = "show frame", .description = "co se kreslí v jednom snímku: příkazy hry a trojúhelníky (ty se set stats on)" },
+                    [this](World&, const CommandArguments&, CommandOutput& out)
+                    {
+                        const Render::FrameRates rates = links.frameRates();
+                        out.print("příkazů hry " + std::to_string(rates.drawCommands));
+                        if (!rates.trianglesCounted)
+                        {
+                            out.print("trojúhelníky se nepočítají, zapne to set stats on");
+                            return;
+                        }
+                        out.print("trojúhelníků v záběru " + std::to_string(rates.triangles.trianglesDrawn) + " z "
+                                  + std::to_string(rates.triangles.trianglesSubmitted) + " odeslaných");
+                    });
+            }
+            if (links.nextLogLine)
+            {
+                table.add({ .name = "show log", .parameters = "[počet]", .description = "poslední varování a chyby, bez čísla 20" },
+                    [this](World&, const CommandArguments& arguments, CommandOutput& out) { showLog(arguments, out); });
+            }
+        }
+
+        void startMeasuring(const CommandArguments& arguments, CommandOutput& out)
+        {
+            constexpr float kShortest = 0.1f;
+            constexpr float kLongest = 3600.0f;
+            float seconds = 0.0f;
+            if (arguments.count() != 1 || !arguments.number(0, seconds) || seconds < kShortest || seconds > kLongest)
+            {
+                char text[64];
+                std::snprintf(text, sizeof(text), "čekám: <sekundy>, %g až %g", kShortest, kLongest);
+                out.fail(text);
+                return;
+            }
+            if (std::any_of(jobs.begin(), jobs.end(), [](const Job& job) { return job.measuring != 0; }))
+            {
+                out.fail("už se měří, počkej na výsledek");
+                return;
+            }
+            ++lastMeasurement;
+            running->measuring = lastMeasurement;
+            running->measureLeft = seconds + kMeasurementDelay;
+            links.measure(lastMeasurement, seconds);
+        }
+
+        // Preda vysledek uloze, ktera na nej ceka.
+        void finishMeasurement(Job& job, float dt)
+        {
+            job.measureLeft -= dt;
+            const Core::FrameMeasurementResult result = links.measured();
+            if (result.id == job.measuring)
+            {
+                endMeasurement(job, measurementText(result), true);
+            }
+            else if (job.measureLeft < 0.0f)
+            {
+                endMeasurement(job, "měření nedoběhlo, kreslení stojí\n", false);
+            }
+        }
+
+        void endMeasurement(Job& job, const std::string& text, bool succeeded)
+        {
+            job.measuring = 0;
+            job.answer += text;
+            job.lastFailed = !succeeded;
+            job.failed = job.failed || !succeeded;
+            window.print(text);
+        }
+
+        std::string measurementText(const Core::FrameMeasurementResult& result) const
+        {
+            CommandOutput out;
+            char text[200];
+            std::snprintf(text, sizeof(text), "%.1f s, %u snímků: %.1f snímků/s, snímek %.2f ms, nejdelší %.2f ms, 1%% Low %.0f, 0.1%% Low %.0f",
+                          result.seconds, static_cast<unsigned>(result.frames), result.fps, 1000.0 / result.fps, result.longestMs,
+                          result.low1, result.low01);
+            out.print(text);
+            const LogicTimes logic = links.measuredLogic ? links.measuredLogic() : LogicTimes{};
+            if (logic.longestMs > 0.0)
+            {
+                std::snprintf(text, sizeof(text), "krok logiky %.2f ms, nejdelší %.2f ms", logic.averageMs, logic.longestMs);
+                out.print(text);
+            }
+            if (links.describeBackend)
+            {
+                out.print(links.describeBackend());
+            }
+            if (links.render && (links.render->vsync || links.render->fpsLimit > 0.0))
+            {
+                out.print("rychlost může omezovat vsync nebo fpslimit; kolik zvládne karta, ukáže set vsync off a set fpslimit 0");
+            }
+            return out.text();
+        }
+
+        void collectLog()
+        {
+            constexpr size_t kMostLines = 200;
+            std::string line;
+            while (links.nextLogLine && links.nextLogLine(line))
+            {
+                log.push_back(std::move(line));
+                if (log.size() > kMostLines)
+                {
+                    log.pop_front();
+                }
+            }
+        }
+
+        void showLog(const CommandArguments& arguments, CommandOutput& out) const
+        {
+            uint32_t wanted = 20;
+            if (arguments.count() > 1 || (arguments.count() == 1 && !arguments.number(0, wanted)) || wanted == 0)
+            {
+                out.fail("čekám: [počet], aspoň 1");
+                return;
+            }
+            const size_t shown = (std::min)(size_t(wanted), log.size());
+            for (size_t i = log.size() - shown; i < log.size(); ++i)
+            {
+                out.print("  " + log[i]);
+            }
+            const uint32_t missed = links.missedLogLines ? links.missedLogLines() : 0;
+            if (missed > 0)
+            {
+                out.print("dalších " + std::to_string(missed) + " se sem nevešlo, jsou v okně s hlášeními");
+            }
+            if (log.empty())
+            {
+                out.print("žádné varování ani chyba");
+            }
+        }
+
         // Nastaveni vykreslovani; zmena ho spusti znovu, stejna hodnota ne.
         template <typename Value>
         void addRenderSetting(std::string name, std::string description, Value Render::RenderSettings::* member,
@@ -487,12 +706,12 @@ namespace GLibpp::Host
             CommandInfo info{ .name = std::move(name), .description = std::move(description), .partOfView = false };
             if (isSwitch)
             {
-                info.parameters = "on | off";
+                info.parameters = "on | off | toggle";
                 info.choices = { "on", "off", "toggle" };
             }
             else
             {
-                info.parameters = "číslo " + std::to_string(int(smallest)) + " až " + std::to_string(int(largest));
+                info.parameters = "<" + std::to_string(int(smallest)) + " až " + std::to_string(int(largest)) + ">";
             }
             table.addSetting(std::move(info),
                 [this, member](World&)
@@ -855,7 +1074,7 @@ namespace GLibpp::Host
 
         bool isBlocked(const Job& job) const noexcept
         {
-            return shot != Shot::None || renderingChanges || job.wait > 0.0f;
+            return shot != Shot::None || renderingChanges || job.wait > 0.0f || job.measuring != 0;
         }
 
         void runNext(World& world, Job& job)
@@ -931,6 +1150,10 @@ namespace GLibpp::Host
             for (Job& job : jobs)
             {
                 job.wait -= dt;
+                if (job.measuring != 0)
+                {
+                    finishMeasurement(job, dt);
+                }
             }
             runWaitingJobs(world, left);
             const auto fromOutside = [](const Job& job) { return job.number.has_value(); };
@@ -1112,6 +1335,7 @@ namespace GLibpp::Host
             {
                 advanceScreenshot(dt);
             }
+            collectLog();
             runJobs(world, dt);
             if (window.isOpen() != openBefore)
             {
@@ -1147,6 +1371,10 @@ namespace GLibpp::Host
             renderingChanges = false;
             for (Job& job : jobs)
             {
+                if (job.measuring != 0)
+                {
+                    endMeasurement(job, "měření přerušila změna vykreslování\n", false);
+                }
                 if (std::exchange(job.changesRendering, false))
                 {
                     if (succeeded)

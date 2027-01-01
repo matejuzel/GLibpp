@@ -43,7 +43,7 @@
 // tlacitkem. ESC nebo zavreni okna ukonci program.
 //
 // Prepinace: jen spolecne, viz Host::applyHostOption (--backend, --present,
-// --stats, --telemetrie, --bez-vsync, --pohledy)
+// --triangle-stats, --telemetry, --unlimited-fps, --split-view)
 
 #include <cstddef>
 #include <exception>

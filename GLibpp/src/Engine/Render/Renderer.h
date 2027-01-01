@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "FramePipeline.h"
+#include "FrameMeasurement.h"
 #include "FrameStats.h"
 #include "Presenter.h"
 #include "Screenshot.h"
@@ -42,6 +43,18 @@ namespace GLibpp::Render
         double fps = 0.0;
         double low1 = 0.0;    // 1% Low
         double low01 = 0.0;   // 0.1% Low
+
+        // posledni snimek te sekundy
+        size_t drawCommands = 0;
+        bool trianglesCounted = false;   // RenderSettings::triangleStats
+        FrameStats triangles;
+    };
+
+    // Zadost o mereni useku (Core::FrameMeasurement); id 0 = zadna.
+    struct MeasureRequest
+    {
+        uint32_t id = 0;
+        uint32_t milliseconds = 0;
     };
 
     // Cim vykreslovaci smycka mluvi s okolim. Patri hostiteli a prezije vymenu
@@ -62,6 +75,12 @@ namespace GLibpp::Render
         // Zapisuje okno (F8) i logika (konzole), plati posledni zapis.
         std::atomic<bool> splitView{ false };
 
+        // Pocet snimku vlevo nahore v obraze: plati od dalsiho snimku, zapisuje
+        // konzole (logika). Pismo se nastavi pred startem vlakna vykreslovani;
+        // nullptr = pocitadlo nejde zapnout.
+        std::atomic<bool> fpsCounter{ false };
+        const Assets::Font* fpsFont = nullptr;
+
         // Konzole pres obraz; nastavi se pred startem vlakna vykreslovani a pak se nemeni.
         ConsoleSource console;
 
@@ -73,6 +92,12 @@ namespace GLibpp::Render
         // Jednou za sekundu; zapisuje smycka, cte vlakno logiky. Mezi dvema
         // smyckami (vymena vykreslovani) ho smi zapsat vlakno logiky.
         Core::ZeroAllocTripleBuffer<FrameRates> frameRates;
+
+        // Mereni useku: pozadavek dava vlakno logiky, smycka ho vybere na zacatku
+        // snimku a po jeho uplynuti zapise vysledek se stejnym id. Novy
+        // pozadavek rozpracovane mereni zahodi, konec smycky take.
+        Core::AtomicMailbox<MeasureRequest> measureRequest;
+        Core::ZeroAllocTripleBuffer<Core::FrameMeasurementResult> measured;
     };
 
     // Co vykreslovaci smycka sdili s vlakny, ktera ji ridi. Vlastni to ten, kdo
@@ -379,6 +404,10 @@ namespace GLibpp::Render
             {
                 pipeline.showConsole(control.links.console);
             }
+            if (control.links.fpsFont)
+            {
+                pipeline.enableFpsCounter(*control.links.fpsFont);
+            }
             const FrameInfo targets = pipeline.frameInfo();
             Core::Log::debug("vykreslovani: barevny target %u, hloubkovy target %u",
                              static_cast<unsigned>(targets.framebuffer.index), static_cast<unsigned>(targets.depthbuffer.index));
@@ -416,6 +445,10 @@ namespace GLibpp::Render
 
             // statistika trojuhelniku posledniho snimku (jen se zapnutou)
             FrameStats lastFrameStats;
+
+            double lastFps = 0.0;   // za posledni celou sekundu, stejne cislo jako v titulku
+
+            Core::FrameMeasurement measurement;
 
             // jmeno backendu do titulku; vybrany automaticky = s poznamkou,
             // za nim prezenter, ma-li jmeno ("CUDA, auto, D3D11" s teckami)
@@ -491,9 +524,20 @@ namespace GLibpp::Render
 
                 timer.tickAndFlush();
 
+                if (measurement.isRunning() && measurement.add(timer.sinceStart())) [[unlikely]]
+                {
+                    control.links.measured.get_write_buffer() = measurement.result();
+                    control.links.measured.publish();
+                }
+                if (MeasureRequest wanted; control.links.measureRequest.consume(wanted)) [[unlikely]]
+                {
+                    measurement.start(wanted.id, wanted.milliseconds / 1000.0, timer.sinceStart());
+                }
+
                 // snimek pro tento okamzik; hodiny maji spolecny pocatek s hodinami logiky
                 const bool shoot = control.links.screenshotRequest.load(std::memory_order_relaxed)
                     && control.links.screenshotRequest.exchange(false) && control.links.saveScreenshot;
+                pipeline.setShownFps(control.links.fpsCounter.load(std::memory_order_relaxed) ? lastFps : 0.0);
                 const FrameStepInfo info = pipeline.step(timer.sinceStart(), shoot, control.links.splitView.load(std::memory_order_relaxed));
                 mark(Core::FramePhase::Step);
 
@@ -538,6 +582,7 @@ namespace GLibpp::Render
                     title.appName = names.appName;
                     title.backendName = backendLabel;
                     title.fps = timer.getFps();
+                    lastFps = title.fps;
                     title.low1 = timer.getLow1Percent();
                     title.low01 = timer.getLowPoint1Percent();
                     title.minFps = timer.getMaxFrameTimeFps();
@@ -548,6 +593,9 @@ namespace GLibpp::Render
                         .fps = title.fps,
                         .low1 = title.low1,
                         .low01 = title.low01,
+                        .drawCommands = info.drawCommands,
+                        .trianglesCounted = settings.triangleStats,
+                        .triangles = lastFrameStats,
                     };
                     control.links.frameRates.publish();
                     if (control.links.postTitle)

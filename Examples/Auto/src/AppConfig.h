@@ -51,8 +51,10 @@ struct AppConfig
     std::string presentInvalid;
     // vyhlazovani hran: vzorku na pixel (Render::RenderSettings::samples)
     uint32_t msaa = 4;
-    // rozdeleny pohled od zacatku (F8); jen prepinac --pohledy, v ini neni
+    // rozdeleny pohled od zacatku (F8); jen prepinac --split-view, v ini neni
     bool splitView = false;
+    // pocet snimku vlevo nahore v obraze; jen prepinac --show-fps, v ini neni
+    bool fpsCounter = false;
 
     // ---- [window] ----
     uint32_t width = 800;
@@ -171,6 +173,7 @@ struct AppConfig
         host.backend = backend;
         host.presenter = present;
         host.splitView = splitView;
+        host.fpsCounter = fpsCounter;
         host.render.triangleStats = triangleStats;
         host.render.telemetry = telemetry;
         host.render.telemetryCsv = telemetryCsv;
@@ -196,6 +199,7 @@ struct AppConfig
         backend = host.backend;
         present = host.presenter;
         splitView = host.splitView;
+        fpsCounter = host.fpsCounter;
         triangleStats = host.render.triangleStats;
         telemetry = host.render.telemetry;
         telemetryCsv = host.render.telemetryCsv;

@@ -13,12 +13,12 @@
 //                    - streamuje se jen pro kusy blizko kamery (kDetailLevels)
 //   vysky.txt        hruba vyskova mrizka, aby kamera neprosla terenem
 // Urovne detailu: kus blizko kamery (nejblizsi bod kusu do 1,5 km, zpet nad
-// 2,1 km; --lod-blizko <m>) se kresli
+// 2,1 km; --near-lod-distance <m>) se kresli
 // blizkou, detailnejsi siti, vzdalenejsi hrubsi. Obe urovne SITE se nactou
 // pri startu; sukne na okrajich kusu zakryji spary mezi nimi. Textury
 // kvalitnejsi nez zakladni se streamuji (viz kDetailLevels).
 // Slozka s daty: --data <blizka> a --data-far <vzdalena>, jinak kDefaultData
-// a kDefaultDataFar; samotne --data = jedna uroven. --stats ukaze v titulku
+// a kDefaultDataFar; samotne --data = jedna uroven. --triangle-stats ukaze v titulku
 // vykreslene / odeslane trojuhelniky, --lod-debug zapne pohled kvality textur (L).
 // Data nejsou v gitu
 // (stovky MB) a jsou jen na stroji s terrainviews; na kvalitu je dimenzovany
@@ -54,7 +54,7 @@
 //   O / P              cas pomaleji / rychleji (x0,5 / x2)
 //
 // Slunce: skutecna poloha slunce nad stredem Tater (49,22 s. s., 20,04 v. d.)
-// pro zvoleny den (--den 1..365, vychozi 172 = 21. cerven) a mistni slunecni
+// pro zvoleny den (--day-of-year 1..365, vychozi 172 = 21. cerven) a mistni slunecni
 // cas. Den zacina ve 3:30 a cas bezi (vychozi 1 hodina za 10 s), takze slunce
 // vyjde na severovychode, prejde jihem a zapadne na severozapade; v noci je
 // teren jen v ambientnim svetle. Obloha meni barvu podle vysky slunce. Stiny
@@ -416,7 +416,7 @@ namespace
 
         // vzdalenost kamery od obalky kusu, pod kterou se prepne na blizkou
         // uroven, a nad kterou zpet na vzdalenou (hystereze)
-        // (--lod-blizko <m>; navrat na vzdalenou az o 40 % dal)
+        // (--near-lod-distance <m>; navrat na vzdalenou az o 40 % dal)
         float nearEnter = 1500.0f;
         float nearLeave = 2100.0f;
 
@@ -984,24 +984,24 @@ namespace
                 game.dataDirFar = arguments.value();
                 farGiven = true;
             }
-            else if (arg == "--lod-blizko")
+            else if (arg == "--near-lod-distance")
             {
                 const std::string& text = arguments.value();
                 const float meters = float(std::atof(text.c_str()));
                 if (!(meters > 0.0f))
                 {
-                    throw std::runtime_error("--lod-blizko: '" + text + "' neni kladna vzdalenost v metrech");
+                    throw std::runtime_error("--near-lod-distance: '" + text + "' neni kladna vzdalenost v metrech");
                 }
                 game.nearEnter = meters;
                 game.nearLeave = meters * 1.4f;
             }
-            else if (arg == "--den")
+            else if (arg == "--day-of-year")
             {
                 const std::string& text = arguments.value();
                 const int day = std::atoi(text.c_str());
                 if (day < 1 || day > 365)
                 {
-                    throw std::runtime_error("--den: '" + text + "' neni den v roce 1..365");
+                    throw std::runtime_error("--day-of-year: '" + text + "' neni den v roce 1..365");
                 }
                 game.dayOfYear = day;
             }
@@ -1011,7 +1011,7 @@ namespace
             }
             else
             {
-                arguments.unknown("--data, --data-far, --lod-blizko, --den, --lod-debug");
+                arguments.unknown("--data, --data-far, --near-lod-distance, --day-of-year, --lod-debug");
             }
         }
     }

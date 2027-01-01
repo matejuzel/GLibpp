@@ -95,6 +95,11 @@ namespace GLibpp::Host
         // pohled nakreslil pres svuj okraj.
         bool splitView = false;
 
+        // Pocet snimku za sekundu vlevo nahore v obraze (Render::FpsCounter), pismem
+        // konzole. Za behu ho prepina prikaz konzole "set fpscounter". Je i na
+        // snimcich obrazu (F9).
+        bool fpsCounter = false;
+
         // Kam klavesa F9 ulozi snimek (ScreenshotSaver.h): podslozka podle dne
         // a v ni obraz, hloubka a mapa stinu jako PNG. Relativni slozka se
         // hleda jako data hry (AssetLoader::defaultSearchDirectories): prvni misto, kde uz je jeji

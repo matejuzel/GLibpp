@@ -10,7 +10,7 @@
 //   *.glmesh         site s UV (osy enginu: Y nahoru, pravotocive, metry);
 //                    s vlastnimi hodnotami vrcholu se hybou ve vetru (VertexWind.h)
 // Slozku pripravi tools/priprav_svet.py z OBJ s materialy, starsi slozku se
-// scena.txt prevede tools/preved_scenu.py. Prepinac --scena <jmeno> otevre misto
+// scena.txt prevede tools/preved_scenu.py. Prepinac --scene <jmeno> otevre misto
 // scena.json jinou scenu teze slozky, treba ulozenou prikazem "save scene <jmeno>".
 // Kusy kresli shader TexturedLitColored (barvy vrcholu z .glmesh, kdyz je ma);
 // material s alfa testem se tesne pred kamerou ztraci (Material::nearFadeStart,
@@ -30,21 +30,24 @@
 //   F                  chuze po zemi a zpatky let; pri chuzi se narazi do sten,
 //                      vyjde schod 0,4 m a svah 45 stupnu, Shift = beh, Ctrl =
 //                      pomalu, E a Q nic. Projde se listim, travou a vodou
-//                      (SolidWorld.h). Od zacatku s prepinacem --chuze
+//                      (SolidWorld.h). Od zacatku s prepinacem --walk
 //   G                  pri letu prochazi kamera vsim, nebo znovu narazi do sten
-//                      a terenu (vychozi); od zacatku s prepinacem --bez-narazu
+//                      a terenu (vychozi); od zacatku s prepinacem --no-camera-collision
+//   kolizni model      "set display collision" v konzoli ukaze misto sveta to, do
+//                      ceho se narazi (i z dalky, bez textur), "set display scene"
+//                      vrati svet; na kolizich samotnych to nic nemeni
 //   C                  zastavi / pusti cas: vodu, ohen, dest, blesky i denni
 //                      dobu; kamera, + / -, T a P funguji dal
 //   L                  pochoden v ruce, znovu ji zhasne; od zacatku s prepinacem
-//                      --pochoden (jen scena s "hand")
+//                      --torch (jen scena s "hand")
 //   K                  mekkost okraju stinu podle vzdalenosti prekazky (PCSS):
-//                      ostre, 0,5, 1 (vychozi), 2, 4; zacatek urci --mekkost
+//                      ostre, 0,5, 1 (vychozi), 2, 4; zacatek urci --shadow-softness
 //   N                  normalove mapy vypne a zapne
 //   O                  odlesky vypne a zapne
 //   klavesa pod Esc    konzole pres horni pulku obrazu (engine, Funkce-77);
 //                      "show help" vypise prikazy, treba "set hour 22", "set
 //                      weather Slunecno", "set walk on", "show camera"
-//   kurzor ve svete    zapne "set cursor on" nebo prepinac --kurzor; lezi na
+//   kurzor ve svete    zapne "set cursor on" nebo prepinac --world-cursor; lezi na
 //                      povrchu uprostred obrazu. Sipky a PageUp / PageDown s
 //                      nim pohnou a zustane na miste, s drzenym R ho otaceji,
 //                      Shift rychle, Ctrl jemne; Enter ho pusti za pohledem,
@@ -53,8 +56,10 @@
 //                      sceny, "remove object" ho odebere a "save scene <jmeno>"
 //                      ulozi scenu i s nimi. Vlozene objekty nevrhaji stin a
 //                      neda se do nich narazit
+//   pocet snimku       vlevo nahore ho ukaze prepinac --show-fps nebo "set fpscounter on"
+//                      (engine); "measure 10" zmeri rychlost za 10 s
 //   F8                 vpravo zive hloubka a mapa stinu, znovu vypne (engine);
-//                      od zacatku s prepinacem --pohledy
+//                      od zacatku s prepinacem --split-view
 //   F9                 ulozi obraz, hloubku a mapu stinu do work/screens (engine)
 //   kolecko mysi       zakladni rychlost (x1,25 za zarazku); bez pocasi
 //                      i + a - (x2 za sekundu drzeni)
@@ -64,29 +69,29 @@
 //   T                  dalsi cast dne: rano, poledne, vecer, pulnoc
 //   P                  dalsi pocasi, prejde plynule; zony (bazina, jeskyne)
 //                      maji svuj vzduch a mlhu vzdy
-// Prepinace --hodina <0..24> a --pocasi <jmeno> urci zacatek, --start
+// Prepinace --hour <0..24> a --weather <jmeno> urci zacatek, --camera
 // <x,y,z,natoceni> misto kamery (jinak "start" ze sceny), --msaa <vzorku>
-// vyhlazeni hran (vychozi 4, 1 = bez), --stiny <metru> dosah stinu slunce a
-// mesice (vychozi 100, 0 = bez), --detail-stinu <0.05..1> od jake casti
+// vyhlazeni hran (vychozi 4, 1 = bez), --shadow-range <metru> dosah stinu slunce a
+// mesice (vychozi 100, 0 = bez), --shadow-detail <0.05..1> od jake casti
 // vzdalenosti vrha stin hrubsi uroven modelu a trava zadny (vychozi 0.5, 1 =
-// jako v obraze), --obnova-stinu <1..64> kolikaty snimek nejpozdeji prekresli
-// nejvzdalenejsi stiny (vychozi 8, 1 = kazdy), --drobne-stiny <bodu mapy> polomer nejmensiho predmetu,
-// ktery vrha stin, --mekkost <nasobek> sirka jejich okraju
-// (vychozi 1, 0 = ostre), --svetel <n> kolik nejblizsich bodovych svetel
-// se kresli (vychozi 8, 0 = zadne), --stinicich <n> kolik z nich vrha stin
+// jako v obraze), --shadow-refresh-interval <1..64> kolikaty snimek nejpozdeji prekresli
+// nejvzdalenejsi stiny (vychozi 8, 1 = kazdy), --shadow-min-size <bodu mapy> polomer nejmensiho predmetu,
+// ktery vrha stin, --shadow-softness <nasobek> sirka jejich okraju
+// (vychozi 1, 0 = ostre), --point-lights <n> kolik nejblizsich bodovych svetel
+// se kresli (vychozi 8, 0 = zadne), --shadow-casting-lights <n> kolik z nich vrha stin
 // (vychozi 3); vsechno jen OpenGL a Direct3D 12.
 //
-// --prikazy <soubor> cte ze souboru prikazy konzole, i ty, ktere do nej za behu pribudou;
+// --command-file <soubor> cte ze souboru prikazy konzole, i ty, ktere do nej za behu pribudou;
 // odpovedi pise do <soubor>.answers.
 // Skoro kazdy prepinac jde za behu zmenit v konzoli: "show settings" vypise vsechna nastaveni,
 // "show keys" klavesy.
 //
-// --castice 0 vypne mistni mlhu, prach, trist vodopadu a kour ("particles").
+// --particles 0 vypne mistni mlhu, prach, trist vodopadu a kour ("particles").
 //
-// --vlneni <nasobek> meni silu vlneni horkeho vzduchu nad plameny (HeatHaze.h; vychozi 1, 0 =
+// --heat-haze <nasobek> meni silu vlneni horkeho vzduchu nad plameny (HeatHaze.h; vychozi 1, 0 =
 // bez); jen OpenGL a Direct3D 12.
 //
-// --vitr <nasobek> meni silu vetru ve stromech, kerich a trave (vychozi 1 = podle pocasi, 0 =
+// --wind <nasobek> meni silu vetru ve stromech, kerich a trave (vychozi 1 = podle pocasi, 0 =
 // bez; vic nez boure s nasobkem 1 to neni), na vsech backendech.
 //
 // Scena s pocasim ma denni dobu, pocasi, oblohu, mlhu, dest a blesky
@@ -125,6 +130,7 @@
 //     drawMesh kresli vzdy, proto je podle vzdalenosti vybira drawPlaced
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <exception>
 #include <filesystem>
@@ -223,6 +229,7 @@ namespace
         float baseSpeed = 12.0f;  // m/s, jen pri letu
         bool walking = false;     // klavesa F: chodi po zemi, jinak leti
         bool ghost = false;       // klavesa G: pri letu prochazi vsim
+        bool showsCollision = false;   // misto sveta kresli to, do ceho se narazi
         Physics::CharacterState body;   // plati pri chuzi, kamera je v jejich ocich
         float eyeLag = 0.0f;      // o kolik je kamera pod ocima, nez po schodu plynule dojede
         double seconds = 0.0;     // cas behu: tekouci voda, ohen
@@ -315,16 +322,17 @@ namespace
 
         // nastavi prikazova radka
         std::string dataDir = kDefaultData;
-        std::string sceneName = kDefaultScene;   // --scena
+        std::string sceneName = kDefaultScene;   // --scene
         ViewerState start;               // prepinace, ktere jdou za behu menit konzoli
-        float startHour = 9.5f;          // --hodina
-        std::string startWeather;        // --pocasi; prazdne = prvni
-        std::optional<Assets::SceneStart> startOverride;   // --start: misto startu ze sceny
-        bool walkAtStart = false;        // --chuze
+        float startHour = 9.5f;          // --hour
+        std::string startWeather;        // --weather; prazdne = prvni
+        std::optional<Assets::SceneStart> startOverride;   // --camera: misto startu ze sceny
+        bool walkAtStart = false;        // --walk
 
         // nastavi setup, pak se nemeni (cte je i render vlakno)
         Assets::StaticSetHandle pieces = Assets::STATIC_SET_HANDLE_INVALID;   // zapecene kusy sveta
         Physics::CollisionWorld solid;            // do ceho se pri chuzi narazi
+        Assets::StaticSetHandle solidPieces = Assets::STATIC_SET_HANDLE_INVALID;   // totez k nakresleni
         float lowestGround = 0.0f;                // spodek sveta, hloubeji uz zem neni
         std::vector<SceneWorld::Lamp> lamps;
         SceneWorld::Lamp handLamp;                 // poloha = nad pocatkem modelu pochodne
@@ -335,6 +343,17 @@ namespace
         std::vector<std::string> keptObjects;     // texty objektu bez modelu, jen se ulozi zpatky
         std::vector<std::string> objectSources;   // texty objektu ze sceny, ktere jde odebrat
         WorldCursorLook cursorLook;
+
+        // Pro prikaz "show scene"; vyplni setup.
+        struct SceneFacts
+        {
+            std::string file;
+            size_t pieces = 0;
+            size_t solidPieces = 0;
+            double loadSeconds = 0.0;    // cteni a stavba sveta
+            double solidSeconds = 0.0;   // priprava kolizi
+        };
+        SceneFacts facts;
         Weather::Climate climate;                 // prazdne = svet bez pocasi
         Weather::Sky sky;
         HeatHaze heat;                            // vlneni vzduchu nad plameny
@@ -365,6 +384,7 @@ namespace
 
         void setup(Host::SetupContext& context, ViewerState& initial)
         {
+            const auto loadingBegan = std::chrono::steady_clock::now();
             const std::string sceneFile = sceneName + ".json";
             try
             {
@@ -383,9 +403,17 @@ namespace
             SceneWorld::World world = SceneWorld::Builder(context.assets, context.resources, kHandParts).build(scene);
             if (start.torch && world.hand.empty())
             {
-                throw std::runtime_error("Svet: --pochoden potrebuje ve scene cast hand");
+                throw std::runtime_error("Svet: --torch potrebuje ve scene cast hand");
             }
-            solid = Physics::CollisionWorld(SolidWorld::trianglesOf(context.resources, world.pieces));
+            facts.file = context.assets.path(sceneFile);
+            facts.pieces = world.pieces.size();
+            facts.loadSeconds = secondsSince(loadingBegan);
+            const auto solidBegan = std::chrono::steady_clock::now();
+            const std::vector<Assets::MeshInstance> obstacles = SolidWorld::solidPiecesOf(context.resources, world.pieces);
+            solid = Physics::CollisionWorld(SolidWorld::trianglesOf(context.resources, obstacles));
+            facts.solidSeconds = secondsSince(solidBegan);
+            facts.solidPieces = obstacles.size();
+            solidPieces = context.resources.staticSetRegister(obstacles);
             lowestGround = world.boundsMin.y;
             Core::Log::info("Svet: %zu pevnych trojuhelniku pro chuzi (F)", solid.triangleCount());
             pieces = context.resources.staticSetRegister(world.pieces);
@@ -421,6 +449,11 @@ namespace
             }
             setupWeather(context, initial);
             forgetLoadedScene();
+        }
+
+        static double secondsSince(std::chrono::steady_clock::time_point begin)
+        {
+            return std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count();
         }
 
         // Umisteni, casti i text velke sceny zaberou desitky MB a po nacteni uz jsou
@@ -462,7 +495,7 @@ namespace
             {
                 if (!startWeather.empty())
                 {
-                    throw std::runtime_error("Svet: --pocasi potrebuje ve scene cast weather");
+                    throw std::runtime_error("Svet: --weather potrebuje ve scene cast weather");
                 }
                 return;
             }
@@ -562,8 +595,8 @@ namespace
             using Arguments = Host::CommandArguments;
             commands.addSetting({
                 .name = "camera",
-                .parameters = "x y z [natočení] [sklon]",
-                .description = "poloha kamery v metrech, úhly v radiánech; vezme i zápis přepínače --start s čárkami",
+                .parameters = "<x> <y> <z> [natočení] [sklon]",
+                .description = "poloha kamery v metrech, úhly v radiánech; vezme i zápis přepínače --camera s čárkami",
             },
                 [](ViewerState& state)
                 {
@@ -574,7 +607,7 @@ namespace
             registerLensCommands(commands);
             commands.addSetting({
                 .name = "walk",
-                .parameters = "on | off",
+                .parameters = "on | off | toggle",
                 .description = "chůze po zemi, jinak let",
                 .choices = { "on", "off", "toggle" },
             },
@@ -584,11 +617,19 @@ namespace
                 [](ViewerState& state) -> float& { return state.baseSpeed; }, kMinSpeed, kMaxSpeed);
             commands.addVariable("ghost", "kamera při letu prochází vším",
                 [](ViewerState& state) -> bool& { return state.ghost; });
+            commands.addSetting({
+                .name = "display",
+                .parameters = "scene | collision",
+                .description = "co se zobrazuje: běžná scéna, nebo kolizní model (to, do čeho se naráží); kolize platí stejně",
+                .choices = { "scene", "collision" },
+            },
+                [](ViewerState& state) { return std::string(state.showsCollision ? "collision" : "scene"); },
+                [](ViewerState& state, const Arguments& arguments) { return setDisplay(state, arguments); });
             commands.addVariable("pause", "čas stojí: voda, oheň, déšť i denní doba",
                 [](ViewerState& state) -> bool& { return state.timePaused; });
             commands.addSetting({
                 .name = "shadows",
-                .parameters = "on | off | měkkost 0 až 8",
+                .parameters = "on | off | <měkkost 0 až 8>",
                 .description = "stíny a měkkost jejich okrajů: 0 = ostré, 1 = běžné; on vrátí poslední měkkost",
                 .choices = { "off", "on", "0", "0.5", "1", "2", "4" },
             },
@@ -600,7 +641,7 @@ namespace
                     return std::string(withoutSun ? "slunce a měsíc teď stín nevrhají, shadows range je 0" : "");
                 });
             commands.addVariable("shadows range",
-                "dosah stínů slunce a měsíce v metrech, 0 = bez nich; po startu se --stiny 0 zapni i set shadowmap 4096",
+                "dosah stínů slunce a měsíce v metrech, 0 = bez nich; po startu se --shadow-range 0 zapni i set shadowmap 4096",
                 [](ViewerState& state) -> float& { return state.shadowRange; }, 0.0, kLongestShadows);
             commands.addVariable("shadows detail",
                 "od jaké části vzdálenosti vrhá stín hrubší úroveň modelu a tráva žádný, 1 = jako v obraze",
@@ -633,13 +674,13 @@ namespace
                 }
                 commands.addSetting({
                     .name = "hour",
-                    .parameters = "číslo 0 až 24 | next",
+                    .parameters = "<0 až 24> | next",
                     .description = "denní doba; next přetočí na další část dne jako klávesa T",
                     .choices = { "next" },
                 },
                     [](ViewerState& state) { return std::format("{:.2f}", timeOfDay(state.day) * kHoursPerDay); },
                     [](ViewerState& state, const Arguments& arguments) { return setHour(state, arguments); });
-                Host::CommandInfo weather{ .name = "weather", .parameters = "jméno", .description = "počasí, přejde plynule" };
+                Host::CommandInfo weather{ .name = "weather", .parameters = "<jméno>", .description = "počasí, přejde plynule" };
                 for (size_t i = 0; i < climate.selectable(); ++i)
                 {
                     weather.choices.push_back(climate.kinds[i].name);
@@ -724,7 +765,7 @@ namespace
             commands.describeCategory("remove", "odebere ze světa");
             commands.addSetting({
                 .name = "cursor",
-                .parameters = "on | off",
+                .parameters = "on | off | toggle",
                 .description = "kurzor ve světě: šipky a PageUp/PageDown posouvají, s klávesou R otáčejí,"
                                " Shift rychle, Ctrl jemně; Enter ho pustí za pohledem, nebo zastaví."
                                " Numerický blok: 8 2 4 6 posun, 9 3 výška, 7 1 otáčení, 5 jako Enter",
@@ -743,7 +784,7 @@ namespace
                 });
             commands.addSetting({
                 .name = "cursor position",
-                .parameters = "x y z",
+                .parameters = "<x> <y> <z>",
                 .description = "místo kurzoru v metrech; kurzor tam zůstane",
                 .partOfView = false,
             },
@@ -761,7 +802,7 @@ namespace
                 });
             commands.addSetting({
                 .name = "cursor rotation",
-                .parameters = "svislá-osa předklon náklon",
+                .parameters = "<svislá osa> <předklon> <náklon>",
                 .description = "natočení kurzoru ve stupních, 0 0 0 = rovně",
                 .partOfView = false,
             },
@@ -784,11 +825,13 @@ namespace
 
             commands.add({
                 .name = "save scene",
-                .parameters = "jméno",
+                .parameters = "<jméno>",
                 .description = "uloží vložené objekty a místo kamery jako scénu vedle té načtené;"
-                               " příště ji otevře přepínač --scena jméno",
+                               " příště ji otevře přepínač --scene jméno",
             },
                 [this](ViewerState& state, const Arguments& arguments, Output& out) { saveScene(state, arguments, out); });
+            commands.add({ .name = "show scene", .description = "co je načtené: soubor, počty, kolize a jak dlouho načítání trvalo" },
+                [this](ViewerState& state, const Arguments&, Output& out) { describeScene(state, out); });
             commands.add({ .name = "show objects", .description = "vložené objekty a kde stojí" },
                 [this](ViewerState& state, const Arguments&, Output& out) { listObjects(state, out); });
             if (models.empty())
@@ -797,7 +840,7 @@ namespace
             }
             Host::CommandInfo addObject{
                 .name = "add object",
-                .parameters = "model",
+                .parameters = "<model>",
                 .description = "vloží model na místo a s natočením kurzoru",
             };
             for (const SceneWorld::Model& model : models)
@@ -881,7 +924,7 @@ namespace
             std::error_code ignored;
             if (name != state.editedScene && std::filesystem::exists(file, ignored))
             {
-                out.fail("scéna " + name + " už je; zvol jiné jméno, nebo ji otevři přepínačem --scena " + name);
+                out.fail("scéna " + name + " už je; zvol jiné jméno, nebo ji otevři přepínačem --scene " + name);
                 return;
             }
             if (name == state.editedScene && std::filesystem::exists(file, ignored) && changedAt(file) != state.editedAt)
@@ -916,7 +959,7 @@ namespace
             }
             state.editedScene = name;
             state.editedAt = changedAt(file);
-            out.print(std::format("uloženo {} objektů, příště --scena {}", state.placed.size(), name));
+            out.print(std::format("uloženo {} objektů, příště --scene {}", state.placed.size(), name));
         }
 
         static std::filesystem::file_time_type changedAt(const std::filesystem::path& file)
@@ -947,6 +990,18 @@ namespace
             return Assets::sceneObjectText(models[object.model].name, object.place, light);
         }
 
+        void describeScene(const ViewerState& state, Host::CommandOutput& out) const
+        {
+            out.print("soubor " + facts.file);
+            out.print(state.editedScene.empty() ? "načtená scéna se nepřepisuje, save scene chce jiné jméno"
+                                                : "save scene " + state.editedScene + " ji přepíše");
+            out.print(std::format("{} kusů světa, {} modelů k vložení, {} vložených objektů, {} světel",
+                facts.pieces, models.size(), state.placed.size(), lampCount(state)));
+            out.print(std::format("kolize: {} kusů, {} trojúhelníků", facts.solidPieces, solid.triangleCount()));
+            out.print(std::format("načtení {:.1f} s: scéna s modely a texturami {:.1f} s, kolize {:.1f} s (spuštění grafiky navíc)",
+                facts.loadSeconds + facts.solidSeconds, facts.loadSeconds, facts.solidSeconds));
+        }
+
         void listObjects(const ViewerState& state, Host::CommandOutput& out) const
         {
             if (state.placed.empty())
@@ -965,7 +1020,7 @@ namespace
             Host::CommandArguments arguments = given;
             if (given.count() == 1)
             {
-                // "240,80,-60,-2.3" jako u prepinace --start
+                // "240,80,-60,-2.3" jako u prepinace --camera
                 std::string spaced(given.text(0));
                 std::replace(spaced.begin(), spaced.end(), ',', ' ');
                 arguments = Host::CommandArguments(Host::splitCommandLine(spaced));
@@ -1003,6 +1058,16 @@ namespace
                 startWalking(state);
             }
             state.walking = walking;
+            return true;
+        }
+
+        static bool setDisplay(ViewerState& state, const Host::CommandArguments& arguments)
+        {
+            if (arguments.count() != 1 || (arguments.text(0) != "scene" && arguments.text(0) != "collision"))
+            {
+                return false;
+            }
+            state.showsCollision = arguments.text(0) == "collision";
             return true;
         }
 
@@ -1456,7 +1521,11 @@ namespace
             out.setAnimationTime(state.seconds);
             out.setNormalMaps(state.normalMaps);
             out.setSpecular(state.specular);
-            if (climate.kinds.empty())
+            if (state.showsCollision)
+            {
+                drawCollision(out);
+            }
+            else if (climate.kinds.empty())
             {
                 out.setVertexParams<VertexWind>(windOf(state, kCalmWind));
                 drawInFixedLight(out, state, frame.pointLights);
@@ -1474,6 +1543,16 @@ namespace
         {
             const Render::LightColor scattered = light.ambient * 0.5f + light.diffuse * 0.35f;
             return light.fog * 0.8f + scattered;
+        }
+
+        // Kolizni model misto sveta (set display collision). Stejne svetlo v kazdou
+        // denni dobu, bez stinu a mlhy, at je videt tvar.
+        void drawCollision(Render::DrawList& out) const
+        {
+            const Vec4 towardSun(-0.35f, 0.85f, 0.4f, 0.0f);
+            out.clear(Core::Color(52, 58, 68));
+            out.setLight(towardSun, 0.45f);
+            out.drawStatic(solidPieces);
         }
 
         // svet bez pocasi
@@ -1606,23 +1685,23 @@ namespace
             {
                 game.dataDir = arguments.value();
             }
-            else if (arg == "--scena")
+            else if (arg == "--scene")
             {
                 game.sceneName = arguments.value();
             }
-            else if (arg == "--hodina")
+            else if (arg == "--hour")
             {
                 const bool valid = parseNumber(arguments.value(), game.startHour);
                 if (!valid || !(game.startHour >= 0.0f && game.startHour <= 24.0f))
                 {
-                    throw std::runtime_error("--hodina chce cislo od 0 do 24 (treba 21.5)");
+                    throw std::runtime_error("--hour chce cislo od 0 do 24 (treba 21.5)");
                 }
             }
-            else if (arg == "--pocasi")
+            else if (arg == "--weather")
             {
                 game.startWeather = arguments.value();
             }
-            else if (arg == "--start")
+            else if (arg == "--camera")
             {
                 std::istringstream in(arguments.value());
                 Vec4 position(0.0f, 0.0f, 0.0f, 1.0f);
@@ -1632,75 +1711,75 @@ namespace
                 const bool separated = comma[0] == ',' && comma[1] == ',' && comma[2] == ',';
                 if (in.fail() || !in.eof() || !separated)
                 {
-                    throw std::runtime_error("--start chce x,y,z,natoceni bez mezer (metry a radiany, treba 240,80,-60,-2.3)");
+                    throw std::runtime_error("--camera chce x,y,z,natoceni bez mezer (metry a radiany, treba 240,80,-60,-2.3)");
                 }
                 game.startOverride = Assets::SceneStart{ .position = position, .yaw = yaw };
             }
-            else if (arg == "--pochoden")
+            else if (arg == "--torch")
             {
                 game.start.torch = true;
             }
-            else if (arg == "--chuze")
+            else if (arg == "--walk")
             {
                 game.walkAtStart = true;
             }
-            else if (arg == "--kurzor")
+            else if (arg == "--world-cursor")
             {
                 game.start.cursor.shown = true;
             }
-            else if (arg == "--bez-narazu")
+            else if (arg == "--no-camera-collision")
             {
                 game.start.ghost = true;
             }
-            else if (arg == "--stiny")
+            else if (arg == "--shadow-range")
             {
                 game.start.shadowRange = numberBetween(arguments.value(), 0.0f, kLongestShadows,
-                    "--stiny chce dosah stinu v metrech 0 az 2000 (0 = bez stinu)");
+                    "--shadow-range chce dosah stinu v metrech 0 az 2000 (0 = bez stinu)");
             }
-            else if (arg == "--detail-stinu")
+            else if (arg == "--shadow-detail")
             {
                 game.start.shadowDetail = numberBetween(arguments.value(), kLeastShadowDetail, 1.0f,
-                    "--detail-stinu chce 0.05 az 1 (0.5 = stin vrha silueta uz od poloviny vzdalenosti, 1 = stejne jako obraz)");
+                    "--shadow-detail chce 0.05 az 1 (0.5 = stin vrha silueta uz od poloviny vzdalenosti, 1 = stejne jako obraz)");
             }
-            else if (arg == "--obnova-stinu")
+            else if (arg == "--shadow-refresh-interval")
             {
                 const float frames = numberBetween(arguments.value(), 1.0f, float(Render::ShadowSettings::kMaxFarInterval),
-                    "--obnova-stinu chce 1 az 64 (kolikaty snimek nejpozdeji prekresli nejvzdalenejsi stiny, zaokrouhli se dolu na 1, 2, 4, 8...; 1 = kazdy)");
+                    "--shadow-refresh-interval chce 1 az 64 (kolikaty snimek nejpozdeji prekresli nejvzdalenejsi stiny, zaokrouhli se dolu na 1, 2, 4, 8...; 1 = kazdy)");
                 game.start.shadowInterval = static_cast<uint32_t>(frames);
             }
-            else if (arg == "--vitr")
+            else if (arg == "--wind")
             {
                 game.start.windScale = numberBetween(arguments.value(), 0.0f, kStrongestWind,
-                    "--vitr chce nasobek sily vetru 0 az 5 (1 = podle pocasi, 0 = bezvetri; nejvic je boure)");
+                    "--wind chce nasobek sily vetru 0 az 5 (1 = podle pocasi, 0 = bezvetri; nejvic je boure)");
             }
-            else if (arg == "--prikazy")
+            else if (arg == "--command-file")
             {
                 settings.console.commandFile = arguments.value();
             }
-            else if (arg == "--castice")
+            else if (arg == "--particles")
             {
-                game.start.particles = numberBetween(arguments.value(), 0.0f, 1.0f, "--castice chce 0 nebo 1") > 0.0f;
+                game.start.particles = numberBetween(arguments.value(), 0.0f, 1.0f, "--particles chce 0 nebo 1") > 0.0f;
             }
-            else if (arg == "--vlneni")
+            else if (arg == "--heat-haze")
             {
                 game.start.heatStrength = numberBetween(arguments.value(), 0.0f, HeatHaze::kStrongest,
-                    "--vlneni chce nasobek vlneni vzduchu nad plameny 0 az 5 (0 = bez)");
+                    "--heat-haze chce nasobek vlneni vzduchu nad plameny 0 az 5 (0 = bez)");
             }
-            else if (arg == "--drobne-stiny")
+            else if (arg == "--shadow-min-size")
             {
                 game.start.smallestCaster = numberBetween(arguments.value(), 0.0f, kLargestSmallCaster,
-                    "--drobne-stiny chce polomer nejmensiho predmetu se stinem v bodech mapy 0 az 1000 (0 = stini vse)");
+                    "--shadow-min-size chce polomer nejmensiho predmetu se stinem v bodech mapy 0 az 1000 (0 = stini vse)");
             }
-            else if (arg == "--mekkost")
+            else if (arg == "--shadow-softness")
             {
                 game.start.softness = numberBetween(arguments.value(), 0.0f, kSoftest,
-                    "--mekkost chce nasobek 0 az 8 (1 = vychozi, 0 = ostre stiny)");
+                    "--shadow-softness chce nasobek 0 az 8 (1 = vychozi, 0 = ostre stiny)");
             }
-            else if (arg == "--svetel" || arg == "--stinicich")
+            else if (arg == "--point-lights" || arg == "--shadow-casting-lights")
             {
                 constexpr int kMaxLights = int(Render::PointLights::kMax);
                 const std::string errorText = arg + " chce cislo 0 az " + std::to_string(kMaxLights);
-                uint32_t& target = arg == "--svetel" ? settings.render.pointLights : settings.render.pointShadowLights;
+                uint32_t& target = arg == "--point-lights" ? settings.render.pointLights : settings.render.pointShadowLights;
                 target = uint32_t(numberBetween(arguments.value(), 0, kMaxLights, errorText));
             }
             else if (arg == "--msaa")
@@ -1710,9 +1789,9 @@ namespace
             }
             else
             {
-                arguments.unknown("--data, --scena, --chuze, --bez-narazu, --hodina, --pocasi, --start, --msaa, --stiny, --detail-stinu, "
-                                  "--obnova-stinu, --vitr, --vlneni, --drobne-stiny, --mekkost, --svetel, --stinicich, "
-                                  "--castice, --pochoden, --kurzor, --prikazy");
+                arguments.unknown("--data, --scene, --walk, --no-camera-collision, --hour, --weather, --camera, --msaa, --shadow-range, --shadow-detail, "
+                                  "--shadow-refresh-interval, --wind, --heat-haze, --shadow-min-size, --shadow-softness, --point-lights, --shadow-casting-lights, "
+                                  "--particles, --torch, --world-cursor, --command-file");
             }
         }
     }

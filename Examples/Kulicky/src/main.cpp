@@ -5,7 +5,7 @@
 //
 // Ovladani: mezernik kulicky vyhodi, sipky naklani krabici (smer tize),
 // ESC nebo zavreni okna konec.
-// Prepinace: --backend auto|dib|cuda|opengl|d3d12, --present auto|gdi|d3d11|d3d12, --pocet <10 az 600 kulicek>
+// Prepinace: --backend auto|dib|cuda|opengl|d3d12, --present auto|gdi|d3d11|d3d12, --ball-count <10 az 600 kulicek>
 //
 // CO KLIENT MUSEL OBEJIT (zadani pro dalsi polozky backlogu)
 //   (nic)
@@ -474,12 +474,12 @@ int main()
             {
                 continue;
             }
-            if (arguments.name() == "--pocet")
+            if (arguments.name() == "--ball-count")
             {
                 game.count = arguments.number(kMinCount, kMaxCount, "kulicek");
                 continue;
             }
-            arguments.unknown("--pocet");
+            arguments.unknown("--ball-count");
         }
 
         Host::runWithBackend(game, settings);

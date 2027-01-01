@@ -91,6 +91,7 @@ namespace
         { "vertexshader", &GLibppTests::runVertexShaderTests },
         { "fog", &GLibppTests::runFogTests },
         { "overlay", &GLibppTests::runOverlayTests },
+        { "console", &GLibppTests::runConsoleTests },
         { "renderer", &GLibppTests::runRendererTests },
         { "host", &GLibppTests::runHostTests },
         { "hostrun", &GLibppTests::runHostRunTests },

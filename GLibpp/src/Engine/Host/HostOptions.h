@@ -26,12 +26,12 @@ namespace GLibpp::Host
     //       {
     //           continue;
     //       }
-    //       if (arguments.name() == "--pocet")
+    //       if (arguments.name() == "--ball-count")
     //       {
     //           count = arguments.number(1, 600);
     //           continue;
     //       }
-    //       arguments.unknown("--pocet");
+    //       arguments.unknown("--ball-count");
     //   }
     class Arguments
     {
@@ -44,7 +44,7 @@ namespace GLibpp::Host
         }
 
         // Dalsi prepinac; false = zadny neni. Hodnota za rovnitkem, kterou si u
-        // predchoziho nikdo nevzal, je chyba ("--stats=1").
+        // predchoziho nikdo nevzal, je chyba ("--triangle-stats=1").
         bool next()
         {
             if (attached)
@@ -137,7 +137,7 @@ namespace GLibpp::Host
     // Prepinace, ktere patri hostiteli a ktere proto kazdy klient cte stejne.
     inline constexpr std::string_view kHostOptionsHelp =
         "--backend auto|dib|cuda|opengl|d3d12, --present auto|gdi|d3d11|d3d12, "
-        "--stats, --telemetrie [soubor.csv], --bez-vsync, --pohledy";
+        "--triangle-stats, --telemetry [soubor.csv], --unlimited-fps, --split-view, --show-fps";
 
     inline void Arguments::unknown(std::string_view known) const
     {
@@ -153,10 +153,11 @@ namespace GLibpp::Host
     // zapsany do settings; false = nepatri a nic se nezmenilo.
     //
     //   --backend, --present     Settings::backend, presenter
-    //   --stats                  pocet trojuhelniku v titulku okna
-    //   --telemetrie [soubor]    souhrn 1x za sekundu a zaseky do vypisu, volitelne CSV
-    //   --bez-vsync              mereni: snimky bez vazby na obrazovku a bez stropu
-    //   --pohledy                rozdeleny pohled od zacatku (F8)
+    //   --triangle-stats                  pocet trojuhelniku v titulku okna
+    //   --telemetry [soubor]    souhrn 1x za sekundu a zaseky do vypisu, volitelne CSV
+    //   --unlimited-fps              mereni: snimky bez vazby na obrazovku a bez stropu
+    //   --split-view                rozdeleny pohled od zacatku (F8)
+    //   --show-fps                    pocet snimku za sekundu vlevo nahore v obraze
     //
     // Neplatna hodnota: std::runtime_error s povolenymi hodnotami.
     inline bool applyHostOption(Arguments& arguments, Settings& settings)
@@ -184,12 +185,12 @@ namespace GLibpp::Host
             settings.presenter = *parsed;
             return true;
         }
-        if (name == "--stats")
+        if (name == "--triangle-stats")
         {
             settings.render.triangleStats = true;
             return true;
         }
-        if (name == "--telemetrie")
+        if (name == "--telemetry")
         {
             settings.render.telemetry = true;
             if (const std::optional<std::string> file = arguments.optionalValue())
@@ -198,15 +199,20 @@ namespace GLibpp::Host
             }
             return true;
         }
-        if (name == "--bez-vsync")
+        if (name == "--unlimited-fps")
         {
             settings.render.vsync = false;
             settings.render.fpsLimit = 0.0;
             return true;
         }
-        if (name == "--pohledy")
+        if (name == "--split-view")
         {
             settings.splitView = true;
+            return true;
+        }
+        if (name == "--show-fps")
+        {
+            settings.fpsCounter = true;
             return true;
         }
         return false;

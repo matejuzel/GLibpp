@@ -305,10 +305,11 @@ namespace GLibpp::Host
     struct CommandInfo
     {
         std::string name;                   // slova oddelena mezerou: "save screenshot"
-        std::string parameters;             // napr. "x y z", nepovinne v hranatych zavorkach
+        std::string parameters;             // napr. "<x> <y> [jmeno]", nepovinne v hranatych zavorkach, slova k napsani bez zavorek
         std::string description;            // kratce; dalsi vety jsou videt jen v napovede
         std::vector<std::string> choices;   // co nabidnout jako prvni parametr; nic = nenabizet
         bool partOfView = true;             // nastaveni (addSetting) patri do "save view" a "reset all"
+        bool listed = true;                 // ukazat v "show help" a v nabidce prvniho slova
     };
 
     // Jedna moznost, jak pokracovat v psani, nebo radek napovedy.
@@ -348,7 +349,6 @@ namespace GLibpp::Host
             ShowValue current;               // u "set ...": soucasna hodnota do napovedy
             ShowValue note;                  // a poznamka k ni, viz addSetting
             std::string setting;             // u "set ...": jmeno nastaveni bez "set"
-            bool listed = true;              // vypsat v "show help"?
         };
 
         std::vector<Entry> entries;
@@ -400,7 +400,8 @@ namespace GLibpp::Host
             std::vector<CommandHintLine> found;
             for (const Entry& entry : entries)
             {
-                if (entry.path.size() <= words.size() || !startsWith(entry.path, words))
+                const bool hidden = words.empty() && !entry.info.listed;
+                if (hidden || entry.path.size() <= words.size() || !startsWith(entry.path, words))
                 {
                     continue;
                 }
@@ -498,7 +499,7 @@ namespace GLibpp::Host
 
         static void printHelp(const Entry& entry, CommandOutput& out)
         {
-            const std::string parameters = entry.info.parameters.empty() ? "" : " <" + entry.info.parameters + ">";
+            const std::string parameters = entry.info.parameters.empty() ? "" : " " + entry.info.parameters;
             out.print("  " + entry.info.name + parameters + " – " + entry.info.description);
         }
 
@@ -605,7 +606,7 @@ namespace GLibpp::Host
                     out.print(remark);
                 }
             };
-            CommandInfo showInfo{ .name = "show " + name, .description = info.description };
+            CommandInfo showInfo{ .name = "show " + name, .description = info.description, .listed = false };
             info.name = "set " + name;
             insert(Entry{
                 .info = std::move(info),
@@ -633,7 +634,6 @@ namespace GLibpp::Host
                     }
                     print(world, out);
                 },
-                .listed = false,
             });
         }
 
@@ -651,17 +651,17 @@ namespace GLibpp::Host
             CommandInfo info{ .name = std::move(name), .description = std::move(description) };
             if constexpr (std::same_as<Value, bool>)
             {
-                info.parameters = "on | off";
+                info.parameters = "on | off | toggle";
                 info.choices = { "on", "off", "toggle" };
             }
             else if constexpr (std::same_as<Value, std::string>)
             {
-                info.parameters = "text";
+                info.parameters = "<text>";
             }
             else
             {
                 const bool limited = std::isfinite(smallest) && std::isfinite(largest);
-                info.parameters = limited ? "číslo " + written(smallest) + " až " + written(largest) : "číslo";
+                info.parameters = limited ? "<" + written(Value(smallest)) + " až " + written(Value(largest)) + ">" : "<číslo>";
             }
             const auto show = [access](World& world)
             {
@@ -705,7 +705,7 @@ namespace GLibpp::Host
             bool found = false;
             for (const Entry& entry : entries)
             {
-                if ((!entry.listed && beginning.empty()) || !startsWith(entry.path, beginning))
+                if ((!entry.info.listed && beginning.empty()) || !startsWith(entry.path, beginning))
                 {
                     continue;
                 }
@@ -721,7 +721,7 @@ namespace GLibpp::Host
             for (const Entry& entry : entries)
             {
                 const std::string searched = searchable(entry.info.name + "\n" + entry.info.description);
-                if (searching && entry.listed && searched.find(wanted) != std::string::npos)
+                if (searching && entry.info.listed && searched.find(wanted) != std::string::npos)
                 {
                     printHelp(entry, out);
                     found = true;

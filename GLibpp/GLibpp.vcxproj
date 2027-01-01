@@ -68,7 +68,9 @@
     <ClInclude Include="src\Engine\Input\Keyboard\TextInput.h" />
     <ClInclude Include="src\Engine\Render\ConsoleView.h" />
     <ClInclude Include="src\Engine\Render\ConsolePanel.h" />
+    <ClInclude Include="src\Engine\Render\FpsCounter.h" />
     <ClInclude Include="src\Engine\Host\CommandFile.h" />
+    <ClInclude Include="src\Engine\Host\ConsoleLog.h" />
     <ClInclude Include="src\Engine\Host\Commands.h" />
     <ClInclude Include="src\Engine\Host\Console.h" />
     <ClInclude Include="src\Engine\Host\GameConsole.h" />
@@ -104,6 +106,7 @@
     <ClInclude Include="src\Engine\Render\LogicSnapshot.h" />
     <ClInclude Include="src\Engine\Core\Contract.h" />
     <ClInclude Include="src\Engine\Core\FrameRateWindow.h" />
+    <ClInclude Include="src\Engine\Core\FrameMeasurement.h" />
     <ClInclude Include="src\Engine\Core\Telemetry.h" />
     <ClInclude Include="src\Engine\Core\Log.h" />
     <ClInclude Include="src\Engine\Core\LogWriter.h" />

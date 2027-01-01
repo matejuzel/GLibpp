@@ -93,6 +93,10 @@ $spsc = "GLibpp\src\Engine\Core\Datastruct\SpscQueue.h"
 $textureStreaming = "GLibpp\src\Engine\Render\TextureStreaming.h"
 $overlayPixel = "GLibpp\src\Engine\Render\Backend\Common\OverlayPixel.h"
 $overlayTiles = "GLibpp\src\Engine\Render\Backend\Common\OverlayTiles.h"
+$frameMeasurement = "GLibpp\src\Engine\Core\FrameMeasurement.h"
+$gameConsole = "GLibpp\src\Engine\Host\GameConsole.h"
+$consoleLog = "GLibpp\src\Engine\Host\ConsoleLog.h"
+$fpsCounter = "GLibpp\src\Engine\Render\FpsCounter.h"
 $drawingState = "GLibpp\src\Engine\Render\DrawingState.h"
 $texturedLit = "GLibpp\src\Engine\Render\Backend\Common\Shaders\ShaderTexturedLit.h"
 $fragmentShader = "GLibpp\src\Engine\Render\Backend\Common\Shaders\FragmentShader.h"
@@ -4856,6 +4860,63 @@ $mutations = @(
     @{ Name = "2D po dlazdicich: co se neveslo, se ztrati"; File = $overlayTiles; Edits = @(
         @{ Old = 'processed = spanQuads[i];   // tento a dalsi az priste'
            New = '' }) },
+
+    @{ Name = "konzole: mereni skonci po prvnim snimku"; File = $frameMeasurement; Edits = @(
+        @{ Old = 'if (measured.seconds < wantedSeconds || measured.seconds <= 0.0)'
+           New = 'if (measured.seconds <= 0.0)' }) },
+
+    @{ Name = "konzole: nove mereni pocita i snimky stareho"; File = $frameMeasurement; Edits = @(
+        @{ Old = 'std::fill(buckets.begin(), buckets.end(), 0u);'
+           New = '' }) },
+
+    @{ Name = "konzole: 1% Low z medianu"; File = $frameMeasurement; Edits = @(
+        @{ Old = 'percentileFps(0.99)'
+           New = 'percentileFps(0.5)' }) },
+
+    @{ Name = "konzole: measure vezme cizi vysledek"; File = $gameConsole; Edits = @(
+        @{ Old = 'if (result.id == job.measuring)'
+           New = 'if (result.id != 0)' }) },
+
+    @{ Name = "konzole: measure nepozdrzi dalsi prikazy"; File = $gameConsole; Edits = @(
+        @{ Old = 'job.wait > 0.0f || job.measuring != 0;'
+           New = 'job.wait > 0.0f;' }) },
+
+    @{ Name = "konzole: show log bere i bezne zpravy"; File = $consoleLog; Edits = @(
+        @{ Old = 'if (level != Core::LogLevel::Error && level != Core::LogLevel::Warning)'
+           New = 'if (level == Core::LogLevel::Debug)' }) },
+
+    @{ Name = "konzole: zahozene hlaseni se nepocita"; File = $consoleLog; Edits = @(
+        @{ Old = 'missedLines.fetch_add(1, std::memory_order_relaxed);'
+           New = '' }) },
+
+    @{ Name = "fpscounter: dalsi snimek pridava k minulemu"; File = $fpsCounter; Edits = @(
+        @{ Old = '            list.reset();
+'
+           New = '' }) },
+
+    @{ Name = "smycka: zadost o mereni se nevybere"; File = $renderer; Edits = @(
+        @{ Old = 'measurement.start(wanted.id, wanted.milliseconds / 1000.0, timer.sinceStart());'
+           New = '' }) },
+
+    @{ Name = "fpscounter: kresli se i pres otevrenou konzoli"; File = $framePipeline; Edits = @(
+        @{ Old = 'shownFps > 0.0 && !consoleOpen'
+           New = 'shownFps > 0.0' }) },
+
+    @{ Name = "fpscounter: kresli se i vypnute"; File = $renderer; Edits = @(
+        @{ Old = 'control.links.fpsCounter.load(std::memory_order_relaxed) ? lastFps : 0.0'
+           New = 'lastFps' }) },
+
+    @{ Name = "konzole: logika se meri i po konci useku"; File = $gameConsole; Edits = @(
+        @{ Old = 'if (begin - measuringStart >= measuredSeconds)'
+           New = 'if (measuredSeconds < 0.0)' }) },
+
+    @{ Name = "konzole: zmena vykreslovani mereni neukonci"; File = $gameConsole; Edits = @(
+        @{ Old = 'endMeasurement(job, "měření přerušila změna vykreslování\n", false);'
+           New = '' }) },
+
+    @{ Name = "konzole: measure ceka na vysledek navzdy"; File = $gameConsole; Edits = @(
+        @{ Old = 'else if (job.measureLeft < 0.0f)'
+           New = 'else if (job.measureLeft < -1000.0f)' }) },
 
     @{ Name = "nahravani: nahravac zanikne driv nez nahrane textury"; File = $textureStreaming; Edits = @(
         @{ Old = '        std::optional<Uploader> uploader;

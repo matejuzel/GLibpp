@@ -243,9 +243,9 @@ namespace GLibppTests
             section("Prikazova radka v UTF-8 (Chyba-11)");
             using GLibpp::Platform::commandLineToUtf8;
             const std::vector<std::string> args =
-                commandLineToUtf8(L"C:\\x64\\Tatry.exe --data \"C:\\Data\\\u010Ctverec \u017Elut\u00FD\" --stats");
+                commandLineToUtf8(L"C:\\x64\\Tatry.exe --data \"C:\\Data\\\u010Ctverec \u017Elut\u00FD\" --triangle-stats");
             check(args.size() == 4, "commandLineToUtf8: program + 3 argumenty, uvozovky drzi mezery");
-            check(args.size() == 4 && args[0] == "C:\\x64\\Tatry.exe" && args[1] == "--data" && args[3] == "--stats",
+            check(args.size() == 4 && args[0] == "C:\\x64\\Tatry.exe" && args[1] == "--data" && args[3] == "--triangle-stats",
                 "commandLineToUtf8: prvni je program, poradi zustane");
             check(args.size() == 4 && args[2] == "C:\\Data\\\xC4\x8Ctverec \xC5\xBElut\xC3\xBD",
                 "commandLineToUtf8: diakritika prijde v UTF-8 (ne v ANSI kodove strance)");

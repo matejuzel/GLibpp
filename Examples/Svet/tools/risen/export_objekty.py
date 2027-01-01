@@ -29,7 +29,7 @@ ap = argparse.ArgumentParser(description='objekty a stromy Risenu do sceny pro S
 ap.add_argument('data'); ap.add_argument('scena'); ap.add_argument('vystup')
 ap.add_argument('--textury', help='slozka PNG textur (vychozi: textures vedle OBJ, z ktereho scena vznikla)')
 ap.add_argument('--dosah-stromu', type=float, default=160.0, help='do kolika metru se kresli cely strom')
-ap.add_argument('--dosah-stinu-stromu', type=float, default=80.0, help='do kolika metru vrha stin cely strom, nez se to vynasobi prepinacem Sveta --detail-stinu (vychozi 0.5)')
+ap.add_argument('--dosah-stinu-stromu', type=float, default=80.0, help='do kolika metru vrha stin cely strom, nez se to vynasobi prepinacem Sveta --shadow-detail (vychozi 0.5)')
 ap.add_argument('--dosah-kere', type=float, default=40.0, help='totez pro kere')
 ap.add_argument('--dosah-min', type=float, default=40.0, help='nejmensi dosah objektu v metrech')
 ap.add_argument('--dosah-max', type=float, default=400.0, help='nejvetsi dosah objektu v metrech')

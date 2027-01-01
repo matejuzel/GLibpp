@@ -19,6 +19,7 @@
 #include "AssetLoader.h"
 #include "InputState.h"
 #include "Log.h"
+#include "ConsoleLog.h"
 #include "LogWriter.h"
 #include "LogicSnapshot.h"
 #include "ResourceManager.h"
@@ -214,8 +215,20 @@ namespace GLibpp::Host
         // zanika driv. Vlakno logiky (a pres nej render vlakno) saha na
         // vsechno deklarovane pred nim - vsechno to musi prezit jeho join.
 
-        // vypis hlaseni: prvni, aby zanikl posledni a vypsal i hlaseni z uklidu
-        Core::LogWriter logWriter(Core::Log::buffer(), &OS::writeLog,
+        // varovani a chyby pro konzoli; prezije vlakno, ktere do nej pise
+        ConsoleLog consoleLog;
+        const bool keepsLog = startSettings.console.enabled;
+
+        // vypis hlaseni: pred ostatnim, aby zanikl skoro posledni a vypsal i hlaseni z uklidu
+        const auto writeLog = [&consoleLog, keepsLog](Core::LogLevel level, std::string_view line)
+        {
+            OS::writeLog(level, line);
+            if (keepsLog)
+            {
+                consoleLog.add(level, line);
+            }
+        };
+        Core::LogWriter logWriter(Core::Log::buffer(), writeLog,
                                   []() { OS::setThreadPriority(ThreadPriority::BelowNormal); });
 
         // Vlastni kopie: vykreslovani (render) v ni za behu meni konzole, a to
@@ -249,6 +262,7 @@ namespace GLibpp::Host
         // jedine, cim ostatni vlakna do vykreslovani mluvi (krome zastaveni)
         Render::RenderLinks renderLinks;
         renderLinks.splitView = settings.splitView;
+        renderLinks.fpsCounter = settings.fpsCounter;
 
         // konzole: logika pise obsah, vykreslovani ho cte; nullptr = konzole neni
         std::unique_ptr<Render::ConsoleViewBuffer> consoleViews;
@@ -293,6 +307,7 @@ namespace GLibpp::Host
         consoleLinks.render = &settings.render;
         consoleLinks.changeRender = [&renderSettingsChanged]() { renderSettingsChanged = true; };
         consoleLinks.splitView = &renderLinks.splitView;
+        consoleLinks.fpsCounter = &renderLinks.fpsCounter;
         consoleLinks.frameRates = [&renderLinks]()
         {
             renderLinks.frameRates.update_reader();
@@ -300,6 +315,19 @@ namespace GLibpp::Host
         };
         LogicTimeWindow logicTimes;   // vlakno logiky
         consoleLinks.logicTimes = [&logicTimes]() { return logicTimes.last(); };
+        consoleLinks.measure = [&renderLinks, &logicTimes](uint32_t id, double seconds)
+        {
+            logicTimes.startMeasuring(seconds);
+            renderLinks.measureRequest.set({ .id = id, .milliseconds = uint32_t(seconds * 1000.0) });
+        };
+        consoleLinks.measured = [&renderLinks]()
+        {
+            renderLinks.measured.update_reader();
+            return renderLinks.measured.get_read_buffer();
+        };
+        consoleLinks.measuredLogic = [&logicTimes]() { return logicTimes.measured(); };
+        consoleLinks.nextLogLine = [&consoleLog](std::string& line) { return consoleLog.next(line); };
+        consoleLinks.missedLogLines = [&consoleLog]() { return consoleLog.missed(); };
         if (!settings.render.telemetryCsv.empty())
         {
             consoleLinks.telemetryOutput = "do " + settings.render.telemetryCsv;
@@ -430,18 +458,21 @@ namespace GLibpp::Host
                         .assets = assetLoader,
                         .logicHz = logicHz,
                     };
+                    if (settings.console.enabled || settings.fpsCounter)
+                    {
+                        renderLinks.fpsFont = assetLoader.font(settings.console.font);
+                        if (!renderLinks.fpsFont)
+                        {
+                            throw std::runtime_error("konzole a pocitadlo snimku: pismo '" + settings.console.font.family + "' nejde pouzit");
+                        }
+                    }
                     if (settings.console.enabled)
                     {
-                        const Assets::Font* const consoleFont = assetLoader.font(settings.console.font);
-                        if (!consoleFont)
-                        {
-                            throw std::runtime_error("konzole: pismo '" + settings.console.font.family + "' nejde pouzit");
-                        }
                         consoleViews = std::make_unique<Render::ConsoleViewBuffer>();
                         logic.enableConsole(*consoleViews, settings.console.key, consoleLinks);
                         renderLinks.console = Render::ConsoleSource{
                             .views = consoleViews.get(),
-                            .font = consoleFont,
+                            .font = renderLinks.fpsFont,
                             .height = std::clamp(settings.console.height, 0.0f, 1.0f),
                             .feedback = &consoleFeedback,
                         };

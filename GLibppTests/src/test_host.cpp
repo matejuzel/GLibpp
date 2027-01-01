@@ -1166,7 +1166,7 @@ namespace
         check(apply("--present", "gdi")
             && presenter == PresenterRequest::GDI && backend == BackendRequest::DIB,
             "prepinace: --present zapise prezenter a backend necha");
-        check(!apply("--rate", "100")
+        check(!apply("--spawn-rate", "100")
             && backend == BackendRequest::DIB && presenter == PresenterRequest::GDI,
             "prepinace: cizi prepinac nepatri hostiteli a nic nezmeni");
 
@@ -1185,6 +1185,14 @@ namespace
         check(throws("--backend", "gl") && throws("--present", "vulkan")
             && backend == BackendRequest::DIB && presenter == PresenterRequest::GDI,
             "prepinace: neplatna hodnota je chyba a nic nezmeni");
+
+        check(apply("--show-fps", "") && settings.fpsCounter && !settings.splitView, "prepinace: --show-fps zapne pocitadlo snimku");
+        settings.render.fpsLimit = 60.0;
+        check(apply("--unlimited-fps", "") && !settings.render.vsync && settings.render.fpsLimit == 0.0,
+            "prepinace: --unlimited-fps vypne vsync i strop snimku");
+        check(apply("--split-view", "") && settings.splitView && apply("--triangle-stats", "") && settings.render.triangleStats
+            && apply("--telemetry", "a.csv") && settings.render.telemetry && settings.render.telemetryCsv == "a.csv",
+            "prepinace: rozdeleny pohled, pocty trojuhelniku a telemetrie");
     }
 }
 

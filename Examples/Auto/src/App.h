@@ -133,6 +133,7 @@ public:
         settings.presenter = config.present;
         settings.backend = config.backend;
         settings.splitView = config.splitView;
+        settings.fpsCounter = config.fpsCounter;
     }
 
     // Spusti demo; vraci se az po ukonceni (ESC nebo zavreni okna).

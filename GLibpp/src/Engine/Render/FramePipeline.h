@@ -19,6 +19,7 @@
 #include <utility>
 #include "DrawingState.h"
 #include "ConsolePanel.h"
+#include "FpsCounter.h"
 
 #include "ResourceManager.h"
 #include "Log.h"
@@ -42,6 +43,9 @@ namespace GLibpp::Render
         // Dokud od logiky nic neprislo (kresli se vychozi stav hry) a s
         // jedinym stavem je 1.
         double alphaRaw = 1.0;
+
+        // kolik commandu hra dala do tohoto snimku, i s temi, co se nevesly
+        size_t drawCommands = 0;
     };
 
     // Jeden snimek jako krok: prijme od logiky novy stav, vybere a slozi stav
@@ -138,6 +142,8 @@ namespace GLibpp::Render
         size_t largestFrame = 0;   // nejvic commandu, ktere hra dala do jednoho snimku
 
         std::unique_ptr<ConsolePanel> console;   // nullptr = bez konzole
+        std::unique_ptr<FpsCounter> fpsCounter;   // nullptr = neni cim psat
+        double shownFps = 0.0;                   // 0 = pocitadlo se nekresli
 
         static OverlayBuffer createOverlayAtStart(uint32_t quads)
         {
@@ -312,6 +318,19 @@ namespace GLibpp::Render
         void showConsole(const ConsoleSource& source)
         {
             console = std::make_unique<ConsolePanel>(source);
+        }
+
+        // Pripravi pocitadlo snimku (setShownFps); pismo musi krok prezit.
+        void enableFpsCounter(const Assets::Font& font)
+        {
+            fpsCounter = std::make_unique<FpsCounter>(font);
+        }
+
+        // Jake cislo pocitadlo od pristiho kroku ukazuje; 0 = zadne. Pod otevrenou
+        // konzoli se nekresli, psalo by pres ni.
+        void setShownFps(double fps) noexcept
+        {
+            shownFps = fps;
         }
 
         // Zmenilo by resize neco? Ne pro nulovy rozmer a pro rozmer, ktery uz
@@ -503,7 +522,8 @@ namespace GLibpp::Render
             drawList.useOverlay(&overlay);
             drawList.reset();
             game.buildDrawList(drawList, *drawn, target);
-            largestFrame = std::max(largestFrame, drawList.size() + drawList.dropped());
+            info.drawCommands = drawList.size() + drawList.dropped();
+            largestFrame = std::max(largestFrame, info.drawCommands);
 
             // hra emitovala vic, nez se vejde: v Debug uz to zastavil assert,
             // v Release se prehraje, co se veslo, a nahlasi se to jednou za beh
@@ -537,9 +557,10 @@ namespace GLibpp::Render
             {
                 drawPanels(split);
             }
-            if (console)
+            const bool consoleOpen = console && console->draw(backend, framebufferHandle, viewport, now);
+            if (fpsCounter && shownFps > 0.0 && !consoleOpen)
             {
-                console->draw(backend, framebufferHandle, viewport, now);
+                fpsCounter->draw(backend, framebufferHandle, viewport, shownFps);
             }
 
             return info;

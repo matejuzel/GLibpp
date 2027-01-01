@@ -44,6 +44,9 @@
     <ClCompile Include="src\test_vertex_shader.cpp">
       <Filter>Zdrojové soubory</Filter>
     </ClCompile>
+    <ClCompile Include="src\test_console.cpp">
+      <Filter>Zdrojové soubory</Filter>
+    </ClCompile>
     <ClCompile Include="src\test_overlay.cpp">
       <Filter>Zdrojové soubory</Filter>
     </ClCompile>

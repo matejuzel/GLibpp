@@ -340,15 +340,16 @@ namespace GLibpp::Render
         ConsolePanel& operator=(const ConsolePanel&) = delete;
 
         // Nakresli otevrenou konzoli do target; zavrena nestoji nic nez dotaz.
+        // Vraci, jestli je otevrena.
         // now = hodiny vykreslovani v sekundach (blikani kurzoru).
         template <typename Backend>
-        void draw(Backend& backend, TargetHandle target, const Viewport& area, double now)
+        bool draw(Backend& backend, TargetHandle target, const Viewport& area, double now)
         {
             const bool changed = source.views->update_reader();
             const ConsoleView& view = source.views->get_read_buffer();
             if (!view.open)
             {
-                return;
+                return false;
             }
             const float width = outputWidth(float(area.width));
             if (changed || width != wrappedWidth)
@@ -372,6 +373,7 @@ namespace GLibpp::Render
                 state.texture = command.quads.texture;
                 backend.drawQuads(state, command.quads.first, command.quads.count);
             }
+            return true;
         }
     };
 

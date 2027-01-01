@@ -72,6 +72,7 @@ namespace RendererTest
     public:
         using Target = LateTarget;
         static constexpr const char* kBackendName = "LATE";
+        static constexpr Render::BackendFeatures kFeatures{ .overlay = true };
 
         static inline std::vector<uint32_t> samples;   // o kolik vzorku si kdo rekl
 
@@ -103,6 +104,13 @@ namespace RendererTest
         bool targetIsValid(TargetHandle h) const noexcept
         {
             return targets.isValid(h);
+        }
+
+        static inline uint32_t quads = 0;          // kolik obdelniku 2D nakreslil
+
+        void drawQuads(const Render::DrawingState&, const Render::OverlayQuad*, uint32_t count) noexcept
+        {
+            quads += count;
         }
 
         static inline uint32_t softSamples = 0;   // posledniho kresleni
@@ -295,6 +303,17 @@ namespace RendererTest
         LateBackend::samples.clear();
         rig.run(0, 1);
         check(LateBackend::samples == std::vector<uint32_t>{ 8, 8 }, "smycka: pocet vzorku na pixel z nastaveni dostane barva i hloubka");
+    }
+
+    // pozadavek na mereni smycka vybere a vysledek vrati pod stejnym cislem
+    void testMeasuring()
+    {
+        Rig rig;
+        rig.links.measureRequest.set({ .id = 7, .milliseconds = 0 });
+        rig.run(0, 5);
+        rig.links.measured.update_reader();
+        const Core::FrameMeasurementResult result = rig.links.measured.get_read_buffer();
+        check(result.id == 7 && result.frames >= 1 && result.fps > 0.0, "smycka: zmeri usek a preda vysledek pod stejnym cislem");
     }
 
     // ---- 2) konec ----
@@ -553,6 +572,114 @@ namespace RendererTest
             + ", operaci haldy " + std::to_string(ops) + ")");
     }
 
+    // ---- 3b2) pocitadlo snimku ----
+    const Assets::Font* testFont(Assets::ResourceManager& resources)
+    {
+        Assets::FontData data;
+        data.atlas = Assets::TextureData{ .width = 1, .height = 1, .pixels = { 0xFFFFFFFFu } };
+        data.lineHeight = 10.0f;
+        for (char32_t character = U'0'; character <= U'Z'; ++character)
+        {
+            data.glyphs.push_back({ .character = character, .width = 6.0f, .height = 8.0f, .advance = 7.0f, .u1 = 1.0f, .v1 = 1.0f });
+        }
+        return resources.fontRegister(std::move(data));
+    }
+
+    // Kresli se od prvni zmerene sekundy, bez haldy a jen dokud je zapnute.
+    // Zaroven bezi mereni useku.
+    void testFpsCounterInLoop()
+    {
+        struct SwitchingPresenter : NoDisplay
+        {
+            Control* control;
+            bool* switchedOff;
+            uint32_t framesAfter = 0;
+
+            SwitchingPresenter(Control* control, bool* switchedOff) : control(control), switchedOff(switchedOff) {}
+
+            void show(const PresentImage&) noexcept
+            {
+                if (*switchedOff && ++framesAfter == 5)
+                {
+                    control->running.stop();
+                }
+            }
+        };
+
+        Rig rig;
+        rig.settings.fpsLimit = 200.0;
+        rig.links.fpsFont = testFont(rig.resources);
+        rig.links.fpsCounter = true;
+        rig.links.measureRequest.set({ .id = 3, .milliseconds = 500 });
+        std::optional<GLibppTests::HeapOpsScope> heap;
+        bool switchedOff = false;
+        uint32_t titles = 0;
+        uint32_t quadsShown = 0;
+        uint32_t quadsAtSwitch = 0;
+        long ops = -1;
+        LateBackend::quads = 0;
+        rig.links.postTitle = [&](const char*)
+        {
+            ++titles;
+            if (titles == 1)
+            {
+                heap.emplace();
+            }
+            if (titles == 2)
+            {
+                ops = heap->ops();
+                quadsShown = LateBackend::quads;
+                rig.links.fpsCounter = false;
+                quadsAtSwitch = LateBackend::quads;
+                switchedOff = true;
+            }
+        };
+        Render::Renderer<GuardedLateBackend, EmptyGame, SwitchingPresenter, Core::ThreadSleeper> renderer(
+            SwitchingPresenter{ &rig.control, &switchedOff }, 64, 48, rig.resources, rig.game, rig.states, 60.0f, rig.settings, rig.control);
+        renderer.uploadResources();
+        renderer.runLoop();
+        heap.reset();
+        check(quadsShown > 0 && ops == 0, "pocitadlo snimku: kresli se a nesaha na haldu (obdelniku "
+            + std::to_string(quadsShown) + ", operaci haldy " + std::to_string(ops) + ")");
+        check(LateBackend::quads == quadsAtSwitch, "pocitadlo snimku: vypnute se nekresli");
+    }
+
+    void testFpsCounterUnderConsole()
+    {
+        Assets::ResourceManager resources;
+        GuardedLateBackend backend;
+        EmptyGame game;
+        Render::LogicSnapshotBuffer<EmptyState> states;
+        const Assets::Font* const font = testFont(resources);
+        Render::ConsoleViewBuffer views;
+        Render::FramePipeline<GuardedLateBackend, EmptyGame> pipeline(backend, resources, game, states, 60.0, 640, 480);
+        pipeline.enableFpsCounter(*font);
+        pipeline.showConsole({ .views = &views, .font = font });
+        pipeline.uploadResources();
+
+        auto quadsOfStep = [&pipeline, now = 1.0](double fps) mutable
+        {
+            now += 0.1;
+            pipeline.setShownFps(fps);
+            LateBackend::quads = 0;
+            pipeline.step(now);
+            return LateBackend::quads;
+        };
+        const auto openConsole = [&views](bool open)
+        {
+            views.get_write_buffer().open = open;
+            views.publish();
+        };
+        const uint32_t closed = quadsOfStep(200.0);
+        openConsole(true);
+        const uint32_t consoleOnly = quadsOfStep(0.0);
+        const uint32_t both = quadsOfStep(200.0);
+        openConsole(false);
+        check(closed > 0 && quadsOfStep(0.0) == 0, "pocitadlo snimku: bez cisla se nekresli");
+        check(consoleOnly > 0 && both == consoleOnly, "pocitadlo snimku: pod otevrenou konzoli se nekresli");
+        check(quadsOfStep(200.0) == closed, "pocitadlo snimku: po zavreni konzole je zpatky");
+    }
+
     // ---- 3c) takt podle obrazovky ----
     // Prezenter s obrazovkou refresh Hz; zapisuje, o co smycka zada.
     struct Display
@@ -780,6 +907,8 @@ namespace GLibppTests
         RendererTest::testTitle();
         RendererTest::testTitlePresenter();
         RendererTest::testLoopNoHeap();
+        RendererTest::testFpsCounterInLoop();
+        RendererTest::testFpsCounterUnderConsole();
         RendererTest::testDisplayPacing();
         RendererTest::testNoVsync();
         RendererTest::testPresentPacing();

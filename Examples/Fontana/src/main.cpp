@@ -5,7 +5,7 @@
 // dostane jen to, co je videt (backlog Engine-19).
 //
 // Ovladani: sipka nahoru / dolu = vic / min kostek, ESC nebo zavreni okna konec.
-// Prepinace: --backend auto|dib|cuda|opengl|d3d12, --present auto|gdi|d3d11|d3d12, --rate <kostek za sekundu>
+// Prepinace: --backend auto|dib|cuda|opengl|d3d12, --present auto|gdi|d3d11|d3d12, --spawn-rate <kostek za sekundu>
 //
 // CO KLIENT MUSEL OBEJIT (zadani pro dalsi polozky backlogu)
 //   (nic)
@@ -276,12 +276,12 @@ int main()
             {
                 continue;
             }
-            if (arguments.name() == "--rate")
+            if (arguments.name() == "--spawn-rate")
             {
                 game.startRate = arguments.number(kMinRate, kMaxRate, "kostek za sekundu");
                 continue;
             }
-            arguments.unknown("--rate");
+            arguments.unknown("--spawn-rate");
         }
 
         Host::runWithBackend(game, settings);

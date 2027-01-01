@@ -542,7 +542,13 @@
     <ClInclude Include="src\Engine\Render\ConsolePanel.h">
       <Filter>Zdrojové soubory\Engine\Render</Filter>
     </ClInclude>
+    <ClInclude Include="src\Engine\Render\FpsCounter.h">
+      <Filter>Zdrojové soubory\Engine\Render</Filter>
+    </ClInclude>
     <ClInclude Include="src\Engine\Host\CommandFile.h">
+      <Filter>Zdrojové soubory\Engine\Host</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Host\ConsoleLog.h">
       <Filter>Zdrojové soubory\Engine\Host</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Host\Commands.h">
@@ -723,6 +729,9 @@
       <Filter>Zdrojové soubory\Engine\Core</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Core\FrameRateWindow.h">
+      <Filter>Zdrojové soubory\Engine\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Core\FrameMeasurement.h">
       <Filter>Zdrojové soubory\Engine\Core</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Core\Telemetry.h">

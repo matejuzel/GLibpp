@@ -67,6 +67,7 @@ namespace GLibppTests
     void runVertexShaderTests();
     void runFogTests();
     void runOverlayTests();
+    void runConsoleTests();
     void runRendererTests();
     void runHostTests();
     void runHostRunTests();

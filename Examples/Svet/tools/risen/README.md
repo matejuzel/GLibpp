@@ -28,7 +28,7 @@ $P -B $T/risen/risencastice.py $HRA $O/risen_svet_vitr
 ```bat
 x64\Debug\Svet.exe --data data\risen\risen_svet_vitr --backend d3d12
 rem noc, pochodeň v ruce, začátek na daném místě (x,y,z,natočení)
-x64\Debug\Svet.exe --data data\risen\risen_svet_vitr --backend d3d12 --hodina 22 --pochoden --start 80,122,-309,0
+x64\Debug\Svet.exe --data data\risen\risen_svet_vitr --backend d3d12 --hour 22 --torch --camera 80,122,-309,0
 ```
 
 Normálové mapy a lesk kreslí jen backendy OpenGL a Direct3D 12.
@@ -38,7 +38,7 @@ z kroku 1 převedené normálové mapy (`*__n.png`, hotové nepřepisuje) a plam
 textury a kusy. Po úpravě objektů, stromů nebo ohňů stačí zopakovat krok 3 s jiným jménem (asi minuta).
 
 Užitečné přepínače: `export_risen.py --bez-vegetace`, `--dosah-vegetace 80`, `--bez-michani`;
-`export_objekty.py --dosah-stromu 160` (do kolika metrů je strom celý), `--dosah-stinu-stromu 80` (totéž pro jeho stín, ještě krát `--detail-stinu` Světa, tedy 40 m), `--dosah-kere 40`,
+`export_objekty.py --dosah-stromu 160` (do kolika metrů je strom celý), `--dosah-stinu-stromu 80` (totéž pro jeho stín, ještě krát `--shadow-detail` Světa, tedy 40 m), `--dosah-kere 40`,
 `--dosah-min 40`, `--dosah-max 400`, `--dosah-nasobek 60` (dosah objektu = úhlopříčka × násobek),
 `--bez-slozek` (co vynechat). Úplný seznam dá `-h`.
 
@@ -77,7 +77,7 @@ Užitečné přepínače: `export_risen.py --bez-vegetace`, `--dosah-vegetace 80
   neumí, proto dostane průhlednost podle jasu.
 - **Oheň:** hra ho skládá z částic. Tady se smyčka 16 snímků spočítá předem z obrázků hry a engine je střídá.
 - **Světlo ohňů:** každá pochodeň a ohniště svítí z místa plamene, odstín má z nejbližšího světla hry; svíčky svítí slabě
-  a blízké se sloučí. Svět kreslí jen `--svetel` nejbližších. Ostatní světla hry (barevné přisvětlení jeskyní, krystaly)
+  a blízké se sloučí. Svět kreslí jen `--point-lights` nejbližších. Ostatní světla hry (barevné přisvětlení jeskyní, krystaly)
   se nepřenášejí.
 - **Normálové mapy** má hra v alfě (X) a zelené (Y); převádějí se do běžného RGB. Část map má osu Y opačně, pozná se to
   z obsahu (`convert_normal`). Lesk je odhad podle druhu povrchu. Hladké stínování bere normály vrcholů ze hry.
