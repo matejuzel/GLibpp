@@ -1,0 +1,630 @@
+﻿#pragma once
+
+// Rozlehly teren z kusu: nekolik urovni site podle vzdalenosti od kusu a textury,
+// ktere se donacitaji za letu (backlog Funkce-94, driv priklad Tatry, Funkce-13).
+// Popisuje ho cast sceny "terrain":
+//
+//   "terrain": {
+//     "blocks": [ "kus_0_0", ... ],          jmena souboru kusu bez pripony
+//     "levels": [                             site od nejpresnejsi; kazda slozka ma
+//       { "folder": "presne", "to": 2000 },   soubor <kus>.glmesh (nebo .obj) pro kazdy kus
+//       { "folder": "blizko", "to": 6000, "castsShadow": true },
+//       { "folder": "daleko" } ],             posledni je bez "to"
+//     "textures": {
+//       "folder": "blizko", "base": "_r4.jpg",        <kus>_r4.jpg je vzdy v pameti
+//       "streamed": [                                 od nejhorsi k nejlepsi; kus smi nektere nemit
+//         { "suffix": ".jpg", "load": 3000, "release": 3600, "most": 64 }, ... ] },
+//     "specular": 0.02, "shininess": 6,
+//     "displacement": { "map": "presne/skala.png", "depth": 1.2, "tile": 40 },
+//     "heights": "blizko/vysky.txt", "clearance": 15,
+//     "earthCurvature": true, "earthRadius": 6371, "refraction": 0.13
+//   }
+//
+// Cesty jsou vuci slozce sceny, smi z ni vest ven ("../jina"). "to" = vzdalenost
+// kamery od nejblizsiho mista kusu v metrech, pod kterou se uroven kresli; zpet na
+// hrubsi az kLeaveFactor krat dal, aby kus na hranici neprepinal sem a tam.
+// "load" a "release" = kdy se textura zacne nacitat a kdy se pusti, "most" = u kolika
+// kusu naraz. "displacement" posouva povrch nejpresnejsi urovne (Material::displacement,
+// jen Direct3D 12). "heights" je hruba mrizka nejvyssich mist, nad kterou se kamera
+// drzi aspon "clearance" metru; bez ni teren kameru nezastavi.
+//
+// "earthRadius" je v kilometrech, bez nej stredni polomer skutecne Zeme. Mensi = svet
+// se driv ztraci za obzorem.
+//
+// Povinne jsou "blocks", "levels" a "textures". Do terenu se neda narazit ani po
+// nem chodit, drzi jen kameru nad sebou.
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <fstream>
+#include <limits>
+#include <optional>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "AssetLoader.h"
+#include "Color.h"
+#include "DrawCommand.h"
+#include "FragmentShaderId.h"
+#include "GameLogic.h"
+#include "Json.h"
+#include "Log.h"
+#include "Material.h"
+#include "MeshInstance.h"
+#include "Mtx4.h"
+#include "ResourceManager.h"
+#include "SceneReader.h"
+#include "TextureStreaming.h"
+#include "Utf8Path.h"
+#include "Vec4.h"
+#include "VertexEarthCurvature.h"
+
+namespace Terrain
+{
+
+    namespace Assets = GLibpp::Assets;
+    namespace Core = GLibpp::Core;
+    namespace Geometry = GLibpp::Geometry;
+    namespace Host = GLibpp::Host;
+    namespace Render = GLibpp::Render;
+
+    inline constexpr const char* kTerrainSection = "terrain";
+
+    inline constexpr size_t kMaxLevels = 4;
+    inline constexpr size_t kMaxBlocks = 1024;      // pro tolik kusu nese stav volbu urovne
+    inline constexpr float kLongestLevel = 60000.0f;   // m
+    inline constexpr float kSmallestEarth = 50.0f;      // km, polomer
+    inline constexpr float kLargestEarth = 1000000.0f;
+
+    // Co se na terenu meni za behu; patri do stavu sveta, proto zadna halda.
+    struct View
+    {
+        // Uroven site po kusech. Interpolace bere novejsi stav.
+        std::array<uint8_t, kMaxBlocks> level{};
+        std::array<float, kMaxLevels> reach{};   // m, "to" urovni; u posledni nic neznamena
+        bool curved = true;                      // zakriveni Zeme
+        float earthRadius = kEarthRadiusMeters / 1000.0f;   // km
+        float refraction = kStandardRefraction;
+        bool showsTextureQuality = false;        // cim lepsi textura se kresli, tim cervenejsi
+    };
+
+    // Hruba mrizka nejvyssich mist terenu, radek 0 = sever. Soubor: radek
+    // "grid sloupcu radku krok x z" a za nim vysky po radcich.
+    class HeightGrid
+    {
+    public:
+
+        // vadny nebo chybejici soubor = std::runtime_error
+        static HeightGrid read(const std::string& path)
+        {
+            std::ifstream file(Core::pathFromUtf8(path));
+            if (!file)
+            {
+                throw std::runtime_error("Svet: nelze otevrit " + path);
+            }
+            HeightGrid grid;
+            std::string line;
+            while (std::getline(file, line))
+            {
+                if (line.rfind("grid", 0) == 0)
+                {
+                    std::istringstream in(line.substr(4));
+                    in >> grid.m_columns >> grid.m_rows >> grid.m_step >> grid.m_left >> grid.m_top;
+                    break;
+                }
+            }
+            const bool validHeader = grid.m_columns > 0 && grid.m_rows > 0 && grid.m_step > 0.0f;
+            float height = 0.0f;
+            while (validHeader && file >> height)
+            {
+                grid.m_heights.push_back(height);
+            }
+            if (!validHeader || grid.m_heights.size() != static_cast<size_t>(grid.m_columns) * grid.m_rows)
+            {
+                throw std::runtime_error("Svet: " + path + " ma neplatnou hlavicku nebo jiny pocet vysek, nez rika");
+            }
+            return grid;
+        }
+
+        // nejvyssi teren v okoli bodu (x, z); nullopt = mimo mrizku
+        std::optional<float> highestAround(float x, float z) const
+        {
+            if (m_heights.empty())
+            {
+                return std::nullopt;
+            }
+            const float columnAt = std::floor((x - m_left) / m_step);
+            const float rowAt = std::floor((z - m_top) / m_step);
+            const bool inside = columnAt >= 0.0f && rowAt >= 0.0f && columnAt < float(m_columns) && rowAt < float(m_rows);
+            if (!inside)   // az pak prevod: z konzole muze prijit jakakoli poloha
+            {
+                return std::nullopt;
+            }
+            const int column = static_cast<int>(columnAt);
+            const int row = static_cast<int>(rowAt);
+            const int firstColumn = std::max(column - 1, 0);
+            const int lastColumn = std::min(column + 1, m_columns - 1);
+            const int firstRow = std::max(row - 1, 0);
+            const int lastRow = std::min(row + 1, m_rows - 1);
+            float highest = std::numeric_limits<float>::lowest();
+            for (int r = firstRow; r <= lastRow; ++r)
+            {
+                for (int c = firstColumn; c <= lastColumn; ++c)
+                {
+                    highest = std::max(highest, m_heights[static_cast<size_t>(r) * m_columns + c]);
+                }
+            }
+            return highest;
+        }
+
+    private:
+
+        int m_columns = 0;
+        int m_rows = 0;
+        float m_step = 1.0f;   // m mezi radky i sloupci
+        float m_left = 0.0f;   // x prvniho sloupce
+        float m_top = 0.0f;    // z prvniho radku
+        std::vector<float> m_heights;
+    };
+
+    // Teren sceny. Nacte se v setup, pak se nemeni a smi ho cist vic vlaken.
+    // Prazdny (scena ho nema) nic nekresli a nic nedela.
+    class Ground
+    {
+    public:
+
+        // Neuplny popis nebo chybejici soubor = std::runtime_error.
+        void load(const Core::JsonValue& section, Host::SetupContext& context)
+        {
+            readDescription(section);
+            prepareFiles(context);
+            if (!m_heightsFile.empty())
+            {
+                m_heights = HeightGrid::read(context.assets.path(m_heightsFile));
+            }
+            const Assets::TextureHandle relief = m_reliefMap.empty()
+                ? Assets::TEXTURE_HANDLE_INVALID
+                : context.assets.texture(m_reliefMap);
+            m_blocks.reserve(m_names.size());
+            for (const std::string& name : m_names)
+            {
+                m_blocks.push_back(loadBlock(context, name, relief));
+            }
+            Core::Log::info("Svet: teren %zu kusu v %zu urovnich", m_blocks.size(), m_levels.size());
+        }
+
+        bool empty() const
+        {
+            return m_blocks.empty();
+        }
+
+        // nejvic prikazu, ktere prida draw
+        size_t drawListCapacity() const
+        {
+            return m_blocks.size() + 1;
+        }
+
+        size_t levelCount() const
+        {
+            return m_levels.size();
+        }
+
+        View startView() const
+        {
+            return m_start;
+        }
+
+        // Co z terenu vrha stin: site urovne "castsShadow" bez zakriveni Zeme, protoze
+        // objekty s vertex shaderem, ktery hybe vrcholy, stin nevrhaji. Kreslena zem
+        // proto lezi pod tou, ktera stini (na 10 km o 7 m, na 30 km o 61 m); do 10 km
+        // to prekryje odsazeni stinu, dal uz hrebeny neprave ztmavnou.
+        std::vector<Assets::MeshInstance> shadowCasters(Assets::ResourceManager& resources) const
+        {
+            std::vector<Assets::MeshInstance> casters;
+            if (!m_shadowLevel || m_blocks.empty())
+            {
+                return casters;
+            }
+            const Assets::MaterialHandle material = resources.materialRegister({
+                .shader = Assets::FragmentShaderId::Solid,
+            });
+            casters.reserve(m_blocks.size());
+            for (const Block& block : m_blocks)
+            {
+                Assets::MeshInstance caster = block.levels[*m_shadowLevel];
+                caster.material = material;
+                casters.push_back(caster);
+            }
+            return casters;
+        }
+
+        // ---- krok logiky ----
+
+        void clampAbove(Vec4& position) const
+        {
+            const std::optional<float> highest = m_heights.highestAround(position.x, position.z);
+            if (highest)
+            {
+                position.y = std::max(position.y, *highest + m_clearance);
+            }
+        }
+
+        void selectLevels(View& view, const Vec4& camera) const
+        {
+            for (size_t i = 0; i < m_blocks.size(); ++i)
+            {
+                const float distance = m_blocks[i].distanceTo(camera);
+                const size_t before = view.level[i];
+                size_t wanted = 0;
+                while (wanted + 1 < m_levels.size())
+                {
+                    const float limit = view.reach[wanted] * (before <= wanted ? kLeaveFactor : 1.0f);
+                    if (distance < limit)
+                    {
+                        break;
+                    }
+                    ++wanted;
+                }
+                view.level[i] = static_cast<uint8_t>(wanted);
+            }
+        }
+
+        // Kazdy krok rekne streamingu, co chce: blizke kusy load, vzdalene release.
+        // Opakovany load streaming odfiltruje; neprijaty pozadavek (plna fronta,
+        // odstup po selhani) se sam zopakuje v dalsim kroku. Dokud textura neni v
+        // backendu, kresli engine nahradni.
+        void streamTextures(const Vec4& camera, Render::TextureStreaming& textures) const
+        {
+            for (size_t quality = 0; quality < m_streamed.size(); ++quality)
+            {
+                streamQuality(quality, camera, textures);
+            }
+        }
+
+        // ---- kresleni ----
+
+        // Pokles zeme na ctverec vzdalenosti od kamery, i pro vysku mlhy.
+        float bendOf(const View& view) const
+        {
+            return view.curved ? earthBend(view.earthRadius * 1000.0f, view.refraction) : 0.0f;
+        }
+
+        // Nastavi parametry sveho vertex shaderu: kdo kresli po terenu jinym shaderem s
+        // parametry, musi je nastavit znovu (DrawList::setVertexParams).
+        void draw(Render::DrawList& out, const View& view, const Vec4& camera, const Render::Displacement& displacement) const
+        {
+            if (m_blocks.empty())
+            {
+                return;
+            }
+            out.setVertexParams<VertexEarthCurvature>({ .bend = bendOf(view) });
+            for (size_t i = 0; i < m_blocks.size(); ++i)
+            {
+                const Block& block = m_blocks[i];
+                const size_t level = view.level[i];
+                // Delit trojuhelniky stoji na karte cas, i kdyz je kus cely za dosahem reliefu.
+                const bool displaced = level == 0 && block.hasRelief && displacement.scale > 0.0f
+                    && block.distanceTo(camera) < displacement.reach;
+                out.drawMesh(Mtx4::Identity(), displaced ? block.relief : block.levels[level]);
+            }
+        }
+
+    private:
+
+        static constexpr float kLeaveFactor = 1.4f;
+
+        struct Level
+        {
+            std::string folder;
+        };
+
+        struct StreamedTexture
+        {
+            std::string suffix;
+            float load = 0.0f;      // m
+            float release = 0.0f;   // m
+            uint32_t most = 0;      // kusu naraz
+        };
+
+        struct Block
+        {
+            std::array<Assets::MeshInstance, kMaxLevels> levels;
+            Assets::MeshInstance relief;      // nejpresnejsi sit s posunutym povrchem
+            bool hasRelief = false;
+            std::vector<Assets::TextureHandle> slots;   // mista podle m_streamed; INVALID = kus ji nema
+            std::vector<std::string> files;             // a jejich soubory
+
+            // obalka ve svete; dokud ji zadna sit nerozsiri, je obracena (prazdna)
+            Vec4 boundsMin{ 1e30f, 1e30f, 1e30f, 1.0f };
+            Vec4 boundsMax{ -1e30f, -1e30f, -1e30f, 1.0f };
+
+            void extendBounds(const Geometry::MeshBounds& bounds)
+            {
+                if (!bounds.bounded)
+                {
+                    return;
+                }
+                boundsMin.x = std::min(boundsMin.x, bounds.min.x);
+                boundsMin.y = std::min(boundsMin.y, bounds.min.y);
+                boundsMin.z = std::min(boundsMin.z, bounds.min.z);
+                boundsMax.x = std::max(boundsMax.x, bounds.max.x);
+                boundsMax.y = std::max(boundsMax.y, bounds.max.y);
+                boundsMax.z = std::max(boundsMax.z, bounds.max.z);
+            }
+
+            // vzdalenost bodu od nejblizsiho mista obalky, uvnitr 0
+            float distanceTo(const Vec4& point) const
+            {
+                const float dx = std::max({ boundsMin.x - point.x, 0.0f, point.x - boundsMax.x });
+                const float dy = std::max({ boundsMin.y - point.y, 0.0f, point.y - boundsMax.y });
+                const float dz = std::max({ boundsMin.z - point.z, 0.0f, point.z - boundsMax.z });
+                return std::sqrt(dx * dx + dy * dy + dz * dz);
+            }
+        };
+
+        // ---- popis ----
+
+        void readDescription(const Core::JsonValue& section)
+        {
+            Assets::warnUnknownMembers(section, "terrain", { "blocks", "levels", "textures", "specular", "shininess",
+                "displacement", "heights", "clearance", "earthCurvature", "earthRadius", "refraction" });
+            for (const Core::JsonValue& name : section.required("blocks").items())
+            {
+                m_names.push_back(name.text());
+            }
+            if (m_names.empty() || m_names.size() > kMaxBlocks)
+            {
+                throw section.error("teren smi mit 1 az " + std::to_string(kMaxBlocks) + " kusu");
+            }
+            readLevels(section.required("levels"));
+            readTextures(section.required("textures"));
+            m_specular = realOr(section, "specular", 0.0f);
+            m_shininess = realOr(section, "shininess", m_shininess);
+            if (const Core::JsonValue relief = section.find("displacement"))
+            {
+                Assets::warnUnknownMembers(relief, "displacement", { "map", "depth", "tile" });
+                m_reliefMap = relief.required("map").text();
+                m_reliefDepth = relief.required("depth").real();
+                m_reliefTile = relief.required("tile").real();
+            }
+            if (const Core::JsonValue heights = section.find("heights"))
+            {
+                m_heightsFile = heights.text();
+            }
+            m_clearance = realOr(section, "clearance", m_clearance);
+            const Core::JsonValue curvature = section.find("earthCurvature");
+            m_start.curved = curvature && curvature.flag();
+            if (const Core::JsonValue radius = section.find("earthRadius"))
+            {
+                m_start.earthRadius = radius.realIn(kSmallestEarth, kLargestEarth);
+            }
+            if (const Core::JsonValue refraction = section.find("refraction"))
+            {
+                m_start.refraction = refraction.realIn(0.0f, 1.0f);
+            }
+        }
+
+        static float realOr(const Core::JsonValue& section, std::string_view name, float missing)
+        {
+            const Core::JsonValue value = section.find(name);
+            return value ? value.real() : missing;
+        }
+
+        void readLevels(const Core::JsonValue& levels)
+        {
+            bool closed = false;   // uroven bez "to" uz byla
+            for (const Core::JsonValue& item : levels.items())
+            {
+                Assets::warnUnknownMembers(item, "levels", { "folder", "to", "castsShadow" });
+                if (closed || m_levels.size() == kMaxLevels)
+                {
+                    throw item.error("urovni smi byt nejvys " + std::to_string(kMaxLevels) + " a jen posledni je bez \"to\"");
+                }
+                const Core::JsonValue to = item.find("to");
+                closed = !to;
+                if (to)
+                {
+                    m_start.reach[m_levels.size()] = to.realIn(0.0f, kLongestLevel);
+                }
+                const Core::JsonValue castsShadow = item.find("castsShadow");
+                if (castsShadow && castsShadow.flag())
+                {
+                    m_shadowLevel = m_levels.size();
+                }
+                m_levels.push_back({ .folder = item.required("folder").text() });
+            }
+            if (!closed)
+            {
+                throw levels.error("posledni uroven ma byt bez \"to\", aby se kreslilo i v dalce");
+            }
+        }
+
+        void readTextures(const Core::JsonValue& textures)
+        {
+            Assets::warnUnknownMembers(textures, "textures", { "folder", "base", "streamed" });
+            m_textureFolder = textures.required("folder").text();
+            m_baseSuffix = textures.required("base").text();
+            const Core::JsonValue streamed = textures.find("streamed");
+            if (!streamed)
+            {
+                return;
+            }
+            for (const Core::JsonValue& item : streamed.items())
+            {
+                Assets::warnUnknownMembers(item, "streamed", { "suffix", "load", "release", "most" });
+                m_streamed.push_back({
+                    .suffix = item.required("suffix").text(),
+                    .load = item.required("load").real(),
+                    .release = item.required("release").real(),
+                    .most = item.required("most").wholeIn(1, kMaxBlocks),
+                });
+                if (m_streamed.back().release < m_streamed.back().load)
+                {
+                    throw item.error("release nesmi byt bliz nez load, textura by se porad nacitala a poustela");
+                }
+            }
+        }
+
+        // ---- nacteni ----
+
+        std::string meshFile(const Assets::AssetLoader& assets, size_t level, const std::string& block) const
+        {
+            const std::string file = m_levels[level].folder + "/" + block;
+            const std::string binary = file + ".glmesh";   // jen se precte; .obj se v Debugu parsuje radove dele
+            return assets.exists(binary) ? binary : file + ".obj";
+        }
+
+        std::string textureFile(const std::string& block, const std::string& suffix) const
+        {
+            return m_textureFolder + "/" + block + suffix;
+        }
+
+        // Soubory vsech kusu najednou na vice vlaknech.
+        void prepareFiles(Host::SetupContext& context) const
+        {
+            std::vector<std::string> meshes;
+            std::vector<std::string> images;
+            for (const std::string& name : m_names)
+            {
+                for (size_t level = 0; level < m_levels.size(); ++level)
+                {
+                    meshes.push_back(meshFile(context.assets, level, name));
+                }
+                images.push_back(textureFile(name, m_baseSuffix));
+            }
+            context.assets.prepare(meshes, images, context.tasks);
+        }
+
+        // Vsechny urovne kusu maji stejne UV, takze i spolecny material.
+        Block loadBlock(Host::SetupContext& context, const std::string& name, Assets::TextureHandle relief) const
+        {
+            Block block;
+            const Assets::Material plain{
+                .shader = Assets::FragmentShaderId::TexturedLit,
+                .texture = registerTextures(context, name, block),
+                .specular = m_specular,       // leskly povrch bere normaly vrcholu, jinak by kazdy trojuhelnik mel svuj odstin
+                .shininess = m_shininess,
+                .vertexShader = &Assets::kVertexProgram<VertexEarthCurvature>,
+            };
+            const Assets::MaterialHandle material = context.resources.materialRegister(plain);
+            for (size_t level = 0; level < m_levels.size(); ++level)
+            {
+                const Assets::MeshHandle mesh = context.assets.mesh(meshFile(context.assets, level, name));
+                block.extendBounds(context.resources.meshBounds(mesh));
+                block.levels[level] = Assets::MeshInstance{
+                    .mesh = mesh,
+                    .color = Core::Color(255, 255, 255),   // jen kdyby textura chybela
+                    .material = material,
+                };
+            }
+            if (relief != Assets::TEXTURE_HANDLE_INVALID)
+            {
+                Assets::Material displaced = plain;
+                displaced.displacement = m_reliefDepth;
+                displaced.displacementMap = relief;
+                displaced.displacementTile = m_reliefTile;
+                block.relief = block.levels[0];
+                block.relief.material = context.resources.materialRegister(displaced);
+                block.hasRelief = true;
+            }
+            return block;
+        }
+
+        // Zakladni textura je vzdy v backendu. Kvalitnejsi jsou jen mista, kazde s
+        // predchozi jako nahradni; nacitaji se az za letu. Vraci nejlepsi, kterou kus ma:
+        // dokud neni v backendu, kresli engine sam nahradni z retezu.
+        Assets::TextureHandle registerTextures(Host::SetupContext& context, const std::string& name, Block& block) const
+        {
+            Assets::TextureHandle best = context.assets.texture(textureFile(name, m_baseSuffix));
+            context.resources.textureSetDebugTint(best, tintOf(0));
+            for (size_t quality = 0; quality < m_streamed.size(); ++quality)
+            {
+                const std::string file = textureFile(name, m_streamed[quality].suffix);
+                const bool exists = context.assets.exists(file);
+                if (exists)
+                {
+                    best = context.resources.textureRegisterStreamed(best);
+                    context.resources.textureSetDebugTint(best, tintOf(quality + 1));
+                }
+                block.slots.push_back(exists ? best : Assets::TEXTURE_HANDLE_INVALID);
+                block.files.push_back(exists ? context.assets.path(file) : std::string());
+            }
+            return best;
+        }
+
+        // Odstin do pohledu na kvalitu textur: zakladni (0) skoro bily, nejlepsi cerveny.
+        uint32_t tintOf(size_t quality) const
+        {
+            constexpr float kPalest = 224.0f;
+            constexpr float kDeepest = 40.0f;
+            const float part = m_streamed.empty() ? 0.0f : float(quality) / float(m_streamed.size());
+            const uint32_t rest = static_cast<uint32_t>(kPalest + (kDeepest - kPalest) * part);
+            return 0xFFFF0000u | (rest << 8) | rest;
+        }
+
+        void streamQuality(size_t quality, const Vec4& camera, Render::TextureStreaming& textures) const
+        {
+            const StreamedTexture& limits = m_streamed[quality];
+            uint32_t active = 0;   // kolik kusu o ni uz zada
+            for (const Block& block : m_blocks)
+            {
+                const Assets::TextureHandle slot = block.slots[quality];
+                if (slot != Assets::TEXTURE_HANDLE_INVALID && textures.isLoadRequested(slot))
+                {
+                    ++active;
+                }
+            }
+
+            for (const Block& block : m_blocks)
+            {
+                const Assets::TextureHandle slot = block.slots[quality];
+                if (slot == Assets::TEXTURE_HANDLE_INVALID)
+                {
+                    continue;
+                }
+                const float distance = block.distanceTo(camera);
+                const bool requested = textures.isLoadRequested(slot);
+                const bool wanted = requested
+                    ? distance < limits.release
+                    : distance < limits.load && active < limits.most;
+                if (wanted)
+                {
+                    const bool accepted = textures.load(slot, block.files[quality]);
+                    if (accepted && !requested)
+                    {
+                        ++active;
+                    }
+                }
+                else if (requested && textures.release(slot))
+                {
+                    --active;
+                }
+            }
+        }
+
+        std::vector<std::string> m_names;
+        std::vector<Level> m_levels;               // od nejpresnejsi
+        std::optional<size_t> m_shadowLevel;
+        std::string m_textureFolder;
+        std::string m_baseSuffix;
+        std::vector<StreamedTexture> m_streamed;   // od nejhorsi
+        float m_specular = 0.0f;
+        float m_shininess = 32.0f;
+        std::string m_reliefMap;                   // prazdna = bez reliefu
+        float m_reliefDepth = 0.0f;                // m
+        float m_reliefTile = 1.0f;                 // m
+        std::string m_heightsFile;
+        float m_clearance = 15.0f;                 // m
+        View m_start;
+
+        std::vector<Block> m_blocks;
+        HeightGrid m_heights;
+    };
+
+}

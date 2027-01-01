@@ -64,7 +64,7 @@ namespace BackendScenes
         }
     }
 
-    // dalsi kresleni s vertex shaderem klienta (Tatry)
+    // dalsi kresleni s vertex shaderem klienta (zakriveni Zeme)
     template <typename Stage>
     void useEarth(Stage& s, float bend)
     {

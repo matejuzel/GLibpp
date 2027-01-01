@@ -1,17 +1,21 @@
 ﻿// Svet - volny prulet pripravenym 3D svetem (backlog Funkce-18).
 //
-// Ctvrty klient enginu vedle dema, krychle a Tater. Cte slozku se scenou:
+// Cte slozku se scenou:
 //   scena.json       popis sveta: materialy, modely, kusy terenu, objekty; format
 //                    popisuje a cte engine (Engine/Assets/SceneDescription.h).
 //                    Svet z nej svet postavi (SceneWorld.h) a sam k nemu cte
 //                    "hand" (pochoden do ruky, klavesa L), "weather" a
 //                    "weatherZones" (Weather.h), "collision" (kolizni model,
 //                    SolidWorld.h), "particles" a u objektu "emitter"
-//                    (Particles.h)
+//                    (Particles.h), "terrain" (rozlehly teren s urovnemi site a
+//                    texturami nacitanymi za letu, Terrain.h), "daylight" (skutecne
+//                    slunce podle mista a dne, Daylight.h) a "view" (kamera,
+//                    rychlost a dosahy na zacatku, SceneView.h)
 //   *.glmesh         site s UV (osy enginu: Y nahoru, pravotocive, metry);
 //                    s vlastnimi hodnotami vrcholu se hybou ve vetru (VertexWind.h)
 // Slozku pripravi tools/priprav_svet.py z OBJ s materialy, starsi slozku se
-// scena.txt prevede tools/preved_scenu.py. Prepinac --scene <jmeno> otevre misto
+// scena.txt prevede tools/preved_scenu.py, scenu Tater (driv vlastni priklad, Funkce-13 a
+// 94) napise tools/tatry/scena_tatry.py. Prepinac --scene <jmeno> otevre misto
 // scena.json jinou scenu teze slozky, treba ulozenou prikazem "save scene <jmeno>".
 // Kusy kresli shader TexturedLitColored (barvy vrcholu z .glmesh, kdyz je ma);
 // material s alfa testem se tesne pred kamerou ztraci (Material::nearFadeStart,
@@ -21,7 +25,7 @@
 // repa). V gitu je jen maly ukazkovy svet data/ukazkovy_svet (vypocital ho
 // tools/ukazkovy_svet.py), jina data ne.
 //
-// Ovladani (jako Tatry):
+// Ovladani:
 //   kliknuti do okna   zamkne kurzor - mys pak otaci pohledem
 //   ESC                pusti kurzor; dalsi ESC ukonci program
 //   W / S              dopredu / dozadu ve smeru pohledu
@@ -40,7 +44,8 @@
 //   C                  zastavi / pusti cas: vodu, ohen, dest, blesky i denni
 //                      dobu; kamera, + / -, T a P funguji dal
 //   L                  pochoden v ruce, znovu ji zhasne; od zacatku s prepinacem
-//                      --torch (jen scena s "hand")
+//                      --torch (jen scena s "hand"). Bez ni ve svete s rozlehlym
+//                      terenem barvy podle kvality textur: cim lepsi, tim cervenejsi
 //   K                  mekkost okraju stinu podle vzdalenosti prekazky (PCSS):
 //                      ostre, 0,5, 1 (vychozi), 2, 4; zacatek urci --shadow-softness
 //   N                  normalove mapy vypne a zapne
@@ -62,15 +67,16 @@
 //   F8                 vpravo zive hloubka a mapa stinu, znovu vypne (engine);
 //                      od zacatku s prepinacem --split-view
 //   F9                 ulozi obraz, hloubku a mapu stinu do work/screens (engine)
-//   kolecko mysi       zakladni rychlost (x1,25 za zarazku); bez pocasi
-//                      i + a - (x2 za sekundu drzeni)
-// Jen kdyz ma scena pocasi ("weather", Weather.h):
+//   kolecko mysi       zakladni rychlost (x1,25 za zarazku); bez denni
+//                      doby i + a - (x2 za sekundu drzeni)
+// Jen kdyz ma scena pocasi ("weather", Weather.h) nebo skutecne slunce ("daylight"):
 //   + / -              cas dopredu / zpet (stisk 10 minut, drzeni 1,5 h za
-//                      sekundu); jinak den plyne sam, 24 h za 24 minut
+//                      sekundu); jinak den plyne sam, 24 h za 24 minut,
+//                      se skutecnym sluncem podle sceny
 //   T                  dalsi cast dne: rano, poledne, vecer, pulnoc
-//   P                  dalsi pocasi, prejde plynule; zony (bazina, jeskyne)
+//   P                  jen s pocasim: dalsi pocasi, prejde plynule; zony (bazina, jeskyne)
 //                      maji svuj vzduch a mlhu vzdy
-// Prepinace --hour <0..24> a --weather <jmeno> urci zacatek, --camera
+// Prepinace --hour <0..24>, --weather <jmeno> a --day-of-year <1..365> (jen "daylight") urci zacatek, --camera
 // <x,y,z,natoceni> misto kamery v metrech a stupnich (jinak "start" ze sceny), --msaa <vzorku>
 // vyhlazeni hran (vychozi 4, 1 = bez), --shadow-range <metru> dosah stinu slunce a
 // mesice (vychozi 100, 0 = bez), --shadow-detail <0.05..1> od jake casti
@@ -114,6 +120,10 @@
 //     daty, cte .glmesh i PNG a sdilenou texturu nacte jednou
 //   - uloziste assetu, materialy (Registr-2: kusy s toutez texturou sdili
 //     jeden), draw list, shader TexturedLit se smerovym svetlem (SetLight)
+//   - streamovani textur (Streaming-12): mista textureRegisterStreamed s retezem nahradnich
+//     textur, step.textures.load / release; na pripravenost se svet nepta
+//   - vlastni vertex shader (zakriveni Zeme, vitr, castice) a jeho parametry, i spolu s
+//     Material::displacement (Funkce-26, Funkce-57)
 //   - alfa test v materialu (Material::alphaTest, Funkce-32) pro textury
 //     listi a travy
 //   - chuze: hledani pevnych trojuhelniku a pohyb postavy (Physics::CollisionWorld,
@@ -174,10 +184,13 @@
 #include "CollisionWorld.h"
 #include "SphereMotion.h"
 
+#include "Daylight.h"
 #include "HeatHaze.h"
 #include "Particles.h"
+#include "SceneView.h"
 #include "SceneWorld.h"
 #include "SolidWorld.h"
+#include "Terrain.h"
 #include "VertexWind.h"
 #include "Weather.h"
 #include "WorldCursor.h"
@@ -266,6 +279,8 @@ namespace
         float heatStrength = 1.0f;      // vlneni vzduchu nad plameny, 0 = bez
         double day = 0.4;         // cas sveta ve dnech, zlomek = denni doba (0 pulnoc)
         double daySkip = 0.0;     // kolik dne jeste rychle pretocit (klavesa T)
+        Terrain::View terrain;    // volba siti a nastaveni rozlehleho terenu
+        Daylight::Fog fog = Daylight::Fog::Distance;   // jen svet se skutecnym sluncem
         size_t weather = 0;       // cilove pocasi, index do ViewerGame::climate
         Weather::Air air;         // vzduch, ktery k nemu plynule prechazi
 
@@ -303,7 +318,7 @@ namespace
     // meze stejne pro prepinace i prikazy konzole
     constexpr float kDegreesPerRadian = float(180.0 / GLibpp::Math::pi);
     constexpr float kSoftest = 8.0f;
-    constexpr float kLongestShadows = 2000.0f;   // m
+    constexpr float kLongestShadows = 15000.0f;   // m, dal by zakrivena zem klesla pod rovnou, ktera stini
     constexpr float kLeastShadowDetail = 0.05f;
     constexpr float kLargestSmallCaster = 1000.0f;
     constexpr float kStrongestWind = 5.0f;
@@ -312,9 +327,9 @@ namespace
     constexpr float kStrongestLamps = 10.0f;
     constexpr float kDeepestParallax = 10.0f;
     constexpr float kNearestDisplacement = 1.0f;     // meze Render::Displacement ve Svete, v metrech
-    constexpr float kFarthestDisplacement = 200.0f;
+    constexpr float kFarthestDisplacement = 3000.0f;
     constexpr float kFinestDisplacement = 0.02f;
-    constexpr float kCoarsestDisplacement = 2.0f;
+    constexpr float kCoarsestDisplacement = 10.0f;
 
     // Mihotani ohne: sila svetla kolem 1 a drobny pohyb jeho stredu. phase
     // rozlisi pochodne mezi sebou. Z casu sveta, tedy s klavesou C stoji.
@@ -346,13 +361,20 @@ namespace
         std::string dataDir = kDefaultData;
         std::string sceneName = kDefaultScene;   // --scene
         ViewerState start;               // prepinace, ktere jdou za behu menit konzoli
-        float startHour = 9.5f;          // --hour
+        std::optional<float> startHour;  // --hour; jinak podle sceny
+        std::optional<int> dayOfYear;    // --day-of-year; jinak podle sceny
+        SceneView chosenView;            // prepinace, ktere maji prednost pred casti sceny "view"
         std::string startWeather;        // --weather; prazdne = prvni
         std::optional<Assets::SceneStart> startOverride;   // --camera: misto startu ze sceny
         bool walkAtStart = false;        // --walk
 
         // nastavi setup, pak se nemeni (cte je i render vlakno)
         Assets::StaticSetHandle pieces = Assets::STATIC_SET_HANDLE_INVALID;   // zapecene kusy sveta
+        Terrain::Ground terrain;                  // rozlehly teren; prazdny = scena ho nema
+        Assets::StaticSetHandle sunCasters = Assets::STATIC_SET_HANDLE_INVALID;   // co vrha stin slunce a mesice
+        std::optional<float> shadowReach;         // m, SceneView::shadowReach
+        std::optional<Daylight::Settings> daylight;   // skutecne slunce; jen svet bez pocasi
+        double daySeconds = 24.0 * 60.0;          // jak dlouho trva den
         Physics::CollisionWorld solid;            // do ceho se pri chuzi narazi
         Assets::StaticSetHandle solidPieces = Assets::STATIC_SET_HANDLE_INVALID;   // totez k nakresleni
         float lowestGround = 0.0f;                // spodek sveta, hloubeji uz zem neni
@@ -384,8 +406,7 @@ namespace
 
         static constexpr size_t kHandParts = 8;
         static constexpr float kMinSpeed = 1.0f;             // m/s
-        static constexpr float kMaxSpeed = 500.0f;
-        static constexpr double kDaySeconds = 24.0 * 60.0;   // jak dlouho trva den
+        static constexpr float kMaxSpeed = 3000.0f;
         static constexpr double kSkipRate = 0.12;            // dne za sekundu pri pretaceni
         static constexpr float kWeatherTau = 1.2f;           // s, casova konstanta prechodu pocasi
         static constexpr float kStartHeight = 150.0f;        // m nad pocatkem, odkud je videt cely svet
@@ -402,7 +423,7 @@ namespace
             }
             const size_t heatColumns = lampCount(state) + 1;
             return 16 + Weather::Sky::kCommands + Particles::System::kCommands + Render::PointLights::kMax + 1 + kHandParts + heatColumns
-                + placedParts + WorldCursorLook::kCommands;
+                + placedParts + WorldCursorLook::kCommands + terrain.drawListCapacity();
         }
 
         void setup(Host::SetupContext& context, ViewerState& initial)
@@ -422,12 +443,20 @@ namespace
             scene = Assets::readScene(Core::pathFromUtf8(context.assets.path(sceneFile)));
             Assets::warnUnknownSections(scene,
                 { SceneWorld::kHandSection, Weather::kWeatherSection, Weather::kZonesSection, Particles::kParticlesSection,
-                  SolidWorld::kCollisionSection },
+                  SolidWorld::kCollisionSection, Terrain::kTerrainSection, Daylight::kDaylightSection, SceneView::kSection },
                 { Particles::kEmitterComponent });
             SceneWorld::World world = SceneWorld::Builder(context.assets, context.resources, context.tasks, kHandParts).build(scene);
             if (start.torch && world.hand.empty())
             {
                 throw std::runtime_error("Svet: --torch potrebuje ve scene cast hand");
+            }
+            if (const Assets::SceneSection* const ground = scene.section(Terrain::kTerrainSection))
+            {
+                terrain.load(ground->value, context);
+            }
+            if (world.pieces.empty() && terrain.empty())
+            {
+                throw std::runtime_error("Svet: " + scene.document->name() + " nic nekresli");
             }
             facts.file = context.assets.path(sceneFile);
             facts.pieces = world.pieces.size();
@@ -449,6 +478,7 @@ namespace
                 Core::Log::warning("Svet: kolizni model sceny (\"%s\") je prazdny, projde se vsim", SolidWorld::kCollisionSection);
             }
             pieces = context.resources.staticSetRegister(world.pieces);
+            sunCasters = terrain.empty() ? pieces : castersWithTerrain(context.resources, world.pieces);
             lamps = std::move(world.lamps);
             handLamp = world.handLamp;
             hand = std::move(world.hand);
@@ -458,6 +488,8 @@ namespace
             heat.setup(context.resources);
 
             initial = start;
+            useSceneView(initial);
+            initial.terrain = terrain.startView();
             for (SceneWorld::MovableObject& object : world.movable)
             {
                 initial.placed.push_back(PlacedObject{
@@ -475,12 +507,75 @@ namespace
                 initial.editedAt = changedAt(scene.file);
             }
             placeCamera(initial, world, startOverride ? startOverride : scene.start);
+            if (!initial.ghost)
+            {
+                terrain.clampAbove(initial.view.position);
+            }
+            // uz pro prvni snimky, jinak by byl cely teren nejpresnejsi
+            terrain.selectLevels(initial.terrain, initial.view.position);
             if (walkAtStart)
             {
                 startWalking(initial);
             }
             setupWeather(context, initial);
+            setupDaylight(initial);
             forgetLoadedScene();
+        }
+
+        // Stin slunce vrha teren i kusy sveta na nem.
+        Assets::StaticSetHandle castersWithTerrain(Assets::ResourceManager& resources,
+            const std::vector<Assets::MeshInstance>& worldPieces) const
+        {
+            std::vector<Assets::MeshInstance> casters = terrain.shadowCasters(resources);
+            casters.insert(casters.end(), worldPieces.begin(), worldPieces.end());
+            return resources.staticSetRegister(casters);
+        }
+
+        // Cast sceny "view" a pred ni prepinace; co neni ani tam, zustane.
+        void useSceneView(ViewerState& initial)
+        {
+            SceneView wanted;
+            if (const Assets::SceneSection* const section = scene.section(SceneView::kSection))
+            {
+                wanted = SceneView::read(section->value);
+            }
+            initial.fov = wanted.fov.value_or(initial.fov);
+            initial.nearPlane = wanted.nearPlane.value_or(initial.nearPlane);
+            initial.farPlane = wanted.farPlane.value_or(initial.farPlane);
+            initial.baseSpeed = wanted.speed.value_or(initial.baseSpeed);
+            shadowReach = wanted.shadowReach;
+            const auto use = [](float& value, const std::optional<float>& chosen, const std::optional<float>& inScene)
+            {
+                value = chosen ? *chosen : inScene.value_or(value);
+            };
+            use(initial.shadowRange, chosenView.shadowRange, wanted.shadowRange);
+            use(initial.softness, chosenView.shadowSoftness, wanted.shadowSoftness);
+            use(initial.displacement.reach, chosenView.displacementRange, wanted.displacementRange);
+            use(initial.displacement.finest, chosenView.displacementDetail, wanted.displacementDetail);
+        }
+
+        // Skutecne slunce; svet s pocasim ma slunce podle nej.
+        void setupDaylight(ViewerState& initial)
+        {
+            const Assets::SceneSection* const section = scene.section(Daylight::kDaylightSection);
+            if (section == nullptr || !climate.kinds.empty())
+            {
+                if (dayOfYear)
+                {
+                    throw std::runtime_error("Svet: --day-of-year potrebuje ve scene cast daylight a zadne pocasi");
+                }
+                return;
+            }
+            daylight = Daylight::read(section->value);
+            daylight->dayOfYear = dayOfYear.value_or(daylight->dayOfYear);
+            daySeconds = daylight->daySeconds;
+            initial.day = startHour.value_or(daylight->startHour) / kHoursPerDay;
+        }
+
+        // Plyne v tomhle svete denni doba?
+        bool hasDayTime() const
+        {
+            return daylight || !climate.kinds.empty();
         }
 
         static double secondsSince(std::chrono::steady_clock::time_point begin)
@@ -553,7 +648,8 @@ namespace
             {
                 throw std::runtime_error("Svet: nezname pocasi " + startWeather + ", znam:" + names);
             }
-            initial.day = startHour / kHoursPerDay;
+            constexpr float kUsualHour = 9.5f;
+            initial.day = startHour.value_or(kUsualHour) / kHoursPerDay;
             initial.air = climate.at(initial.weather, timeOfDay(initial.day), initial.view.position);
             Core::Log::info("Svet: pocasi:%s (P dalsi, T cast dne, + a - cas)", names.c_str());
         }
@@ -572,13 +668,13 @@ namespace
             if (!state.timePaused)
             {
                 state.seconds += step.dt;
-                state.day += step.dt / kDaySeconds;
+                state.day += step.dt / daySeconds;
             }
             lookAround(state, mouse);
             state.baseSpeed = std::clamp(state.baseSpeed * std::pow(1.25f, mouse.wheel()), kMinSpeed, kMaxSpeed);
-            if (climate.kinds.empty())
+            if (!hasDayTime())
             {
-                // bez pocasi klavesy + a - nemeni cas, ale rychlost
+                // bez denni doby klavesy + a - nemeni cas, ale rychlost
                 const float faster = keys.isDown(Input::KeyMap::KEY_PLUS) ? 1.0f : 0.0f;
                 const float slower = keys.isDown(Input::KeyMap::KEY_MINUS) ? 1.0f : 0.0f;
                 const float factor = std::exp2((faster - slower) * step.dt);
@@ -587,6 +683,9 @@ namespace
             else
             {
                 updateDayTime(state, keys, step.dt);
+            }
+            if (!climate.kinds.empty())
+            {
                 updateWeather(state, keys, step.dt);
             }
             if (state.walking)
@@ -597,6 +696,12 @@ namespace
             {
                 fly(state, keys, step.dt);
             }
+            if (!state.ghost)
+            {
+                terrain.clampAbove(state.view.position);
+            }
+            terrain.selectLevels(state.terrain, state.view.position);
+            terrain.streamTextures(state.view.position, step.textures);
             state.cursor.update(keys, solid, state.view.position, state.view.forward(), state.view.right(), step.dt);
         }
 
@@ -704,6 +809,7 @@ namespace
                 commands.addVariable("torch", "pochodeň v ruce",
                     [](ViewerState& state) -> bool& { return state.torch; });
             }
+            registerTerrainCommands(commands);
             if (!climate.kinds.empty())
             {
                 if (start.particles)
@@ -711,6 +817,10 @@ namespace
                     commands.addVariable("particles", "místní mlha, prach, tříšť vodopádů a kouř",
                         [](ViewerState& state) -> bool& { return state.particles; });
                 }
+                registerWeatherCommand(commands);
+            }
+            if (hasDayTime())
+            {
                 commands.addSetting({
                     .name = "hour",
                     .parameters = "<0 až 24> | next",
@@ -719,16 +829,73 @@ namespace
                 },
                     [](ViewerState& state) { return std::format("{:.2f}", timeOfDay(state.day) * kHoursPerDay); },
                     [](ViewerState& state, const Arguments& arguments) { return setHour(state, arguments); });
-                Host::CommandInfo weather{ .name = "weather", .parameters = "<jméno>", .description = "počasí, přejde plynule" };
-                for (size_t i = 0; i < climate.selectable(); ++i)
-                {
-                    weather.choices.push_back(climate.kinds[i].name);
-                }
-                commands.addSetting(std::move(weather),
-                    [this](ViewerState& state) { return climate.kinds[state.weather].name; },
-                    [this](ViewerState& state, const Arguments& arguments) { return setWeather(state, arguments); });
             }
             registerObjectCommands(commands);
+        }
+
+        void registerWeatherCommand(Host::CommandTable<ViewerState>& commands) const
+        {
+            using Arguments = Host::CommandArguments;
+            Host::CommandInfo weather{ .name = "weather", .parameters = "<jméno>", .description = "počasí, přejde plynule" };
+            for (size_t i = 0; i < climate.selectable(); ++i)
+            {
+                weather.choices.push_back(climate.kinds[i].name);
+            }
+            commands.addSetting(std::move(weather),
+                [this](ViewerState& state) { return climate.kinds[state.weather].name; },
+                [this](ViewerState& state, const Arguments& arguments) { return setWeather(state, arguments); });
+        }
+
+        // Rozlehly teren a skutecne slunce.
+        void registerTerrainCommands(Host::CommandTable<ViewerState>& commands) const
+        {
+            using Arguments = Host::CommandArguments;
+            if (daylight)
+            {
+                commands.addSetting({
+                    .name = "fog",
+                    .parameters = "distance | valley | none",
+                    .description = "opar v dálce, mlha v údolích, nebo nic",
+                    .choices = { "distance", "valley", "none" },
+                },
+                    [](ViewerState& state) { return std::string(kFogNames[size_t(state.fog)]); },
+                    [](ViewerState& state, const Arguments& arguments) { return setFog(state, arguments); });
+            }
+            if (terrain.empty())
+            {
+                return;
+            }
+            commands.addVariable("terrain quality", "barvy podle kvality textur terénu: čím lepší textura, tím červenější",
+                [](ViewerState& state) -> bool& { return state.terrain.showsTextureQuality; });
+            static constexpr const char* kLevelNames[] = { "terrain detail", "terrain near", "terrain middle" };
+            static_assert(std::size(kLevelNames) == Terrain::kMaxLevels - 1, "posledni uroven dosah nema");
+            for (size_t level = 0; level + 1 < terrain.levelCount(); ++level)
+            {
+                commands.addVariable(kLevelNames[level],
+                    std::format("do kolika metrů od kamery se kreslí {}. nejpřesnější síť terénu", level + 1),
+                    [level](ViewerState& state) -> float& { return state.terrain.reach[level]; }, 0.0, Terrain::kLongestLevel);
+            }
+            commands.addVariable("earth curved", "zakřivení Země",
+                [](ViewerState& state) -> bool& { return state.terrain.curved; });
+            commands.addVariable("earth radius", "poloměr Země v kilometrech, skutečný je 6371; menší = svět dřív mizí za obzorem",
+                [](ViewerState& state) -> float& { return state.terrain.earthRadius; }, Terrain::kSmallestEarth, Terrain::kLargestEarth);
+            commands.addVariable("earth refraction", "lom světla ve vzduchu: 0.13 běžný, 1 zakřivení Země přesně vyrovná",
+                [](ViewerState& state) -> float& { return state.terrain.refraction; }, 0.0, 1.0);
+        }
+
+        static constexpr const char* kFogNames[] = { "distance", "valley", "none" };   // poradi Daylight::Fog
+
+        static bool setFog(ViewerState& state, const Host::CommandArguments& arguments)
+        {
+            for (size_t i = 0; i < std::size(kFogNames); ++i)
+            {
+                if (arguments.count() == 1 && arguments.text(0) == kFogNames[i])
+                {
+                    state.fog = static_cast<Daylight::Fog>(i);
+                    return true;
+                }
+            }
+            return false;
         }
 
         void describeKeys(Host::CommandTable<ViewerState>& commands) const
@@ -746,11 +913,18 @@ namespace
             {
                 commands.describeKey("L", "pochodeň v ruce");
             }
+            else if (!terrain.empty())
+            {
+                commands.describeKey("L", "barvy podle kvality textur terénu");
+            }
             if (!climate.kinds.empty())
+            {
+                commands.describeKey("P", "další počasí");
+            }
+            if (hasDayTime())
             {
                 commands.describeKey("+ -", "čas dopředu a zpět");
                 commands.describeKey("T", "další část dne");
-                commands.describeKey("P", "další počasí");
             }
             else
             {
@@ -772,7 +946,7 @@ namespace
             commands.addVariable("camera near", "blízká ořezová rovina v metrech; u stěn se sama přiblíží",
                 [](ViewerState& state) -> float& { return state.nearPlane; }, 0.02, 9.0);
             commands.addVariable("camera far", "vzdálená ořezová rovina v metrech; menší ořízne i oblohu",
-                [](ViewerState& state) -> float& { return state.farPlane; }, 10.0, 50000.0);
+                [](ViewerState& state) -> float& { return state.farPlane; }, 10.0, 200000.0);
             commands.addVariable("camera size", "kolik metrů světa je na výšku obrazu s projekcí ortho",
                 [](ViewerState& state) -> float& { return state.orthographicSize; }, 1.0, 5000.0);
             commands.addSetting({
@@ -1097,7 +1271,7 @@ namespace
             {
                 startWalking(state);
             }
-            state.walking = walking;
+            state.walking = state.walking && walking;
             return true;
         }
 
@@ -1165,9 +1339,10 @@ namespace
             {
                 state.timePaused = !state.timePaused;
             }
-            if (keys.wasPressed(Input::KeyMap::KEY_L) && !hand.empty())
+            if (keys.wasPressed(Input::KeyMap::KEY_L))
             {
-                state.torch = !state.torch;
+                bool& shown = hand.empty() ? state.terrain.showsTextureQuality : state.torch;
+                shown = !shown;
             }
             if (keys.wasPressed(Input::KeyMap::KEY_N))
             {
@@ -1218,8 +1393,14 @@ namespace
         }
 
         // Oci jsou tam, kde byla kamera; kdyz je bliz u zeme, postavi se na ni. Z vysky spadne.
+        // Ve svete, kde neni do ceho narazit, se chodit neda.
         void startWalking(ViewerState& state) const
         {
+            if (solid.triangleCount() == 0)
+            {
+                Core::Log::warning("Svet: neni po cem chodit, svet nema pevne povrchy");
+                return;
+            }
             const Vec4 down = kUp * -(kEyeHeight - kHeadRadius);
             const std::optional<Physics::SweepHit> hit = Physics::sweepSphere(solid, kHeadRadius, state.view.position, down);
             const Vec4 lowest = state.view.position + down * (hit ? hit->fraction : 1.0f);
@@ -1464,9 +1645,14 @@ namespace
         // stiny slunce a mesice; blesk (flash) ma okraje vzdy ostre
         Render::ShadowSettings shadowsOf(const ViewerState& state, bool flash) const
         {
+            const float sunSize = daylight ? Daylight::kSunSize : kSunSize;
+            constexpr float kWidestMountainEdge = 20.0f;   // m, stin hory je mekky na metry
+            const Render::ShadowSettings usual;
             return {
                 .distance = state.shadowRange,
-                .lightSize = flash ? 0.0f : kSunSize * state.softness,
+                .lightSize = flash ? 0.0f : sunSize * state.softness,
+                .softLimit = terrain.empty() ? usual.softLimit : kWidestMountainEdge,
+                .casterReach = shadowReach.value_or(usual.casterReach),
                 .minCasterTexels = state.smallestCaster,
                 .casterDetail = state.shadowDetail,
                 .farInterval = state.shadowInterval,
@@ -1572,14 +1758,16 @@ namespace
             {
                 drawCollision(out);
             }
+            else if (daylight)
+            {
+                drawInDaylight(out, state, frame.pointLights);
+            }
             else if (climate.kinds.empty())
             {
-                out.setVertexParams<VertexWind>(windOf(state, kCalmWind));
                 drawInFixedLight(out, state, frame.pointLights);
             }
             else
             {
-                out.setVertexParams<VertexWind>(windOf(state, state.air.wind));
                 drawInWeather(out, state, frame.pointLights);
             }
             cursorLook.draw(out, state.cursor, state.view.position);
@@ -1610,14 +1798,44 @@ namespace
             out.setLight(towardSun, 0.45f);
             if (state.shadows && state.shadowRange > 0.0f)
             {
-                out.castShadows(pieces, shadowsOf(state, false));
+                out.castShadows(sunCasters, shadowsOf(state, false));
             }
             addLamps(out, state, 1.0f, mostLights);
+            drawWorld(out, state, kCalmWind);
+            drawHeat(out, state);
+        }
+
+        // Svet pod skutecnym sluncem.
+        void drawInDaylight(Render::DrawList& out, const ViewerState& state, uint32_t mostLights) const
+        {
+            const Daylight::SunPosition sun = Daylight::sunPosition(*daylight, timeOfDay(state.day) * kHoursPerDay);
+            const double elevationDeg = GLibpp::Math::rad2deg(sun.elevation);
+            const Core::Color skyColor = Daylight::skyColor(elevationDeg);
+            out.clear(skyColor);
+            Daylight::setFog(out, *daylight, state.fog, skyColor, terrain.bendOf(state.terrain));
+            // slunce pod obzorem sviti zespodu - zem pak dostane jen ambient (noc)
+            out.setLight(Daylight::sunDirection(*daylight, sun), Daylight::ambientLight(elevationDeg));
+            if (state.shadows && state.shadowRange > 0.0f && sun.elevation > 0.0)
+            {
+                out.castShadows(sunCasters, shadowsOf(state, false));
+            }
+            // ve dne ohen proti slunci skoro nesviti
+            const float sunPower = std::clamp(float(std::sin(sun.elevation)) * 4.0f, 0.0f, 1.0f);
+            addLamps(out, state, 1.0f / (1.0f + 8.0f * sunPower), mostLights);
+            drawWorld(out, state, kCalmWind);
+            drawHeat(out, state);
+        }
+
+        // Vse, co ve svete stoji, a pochoden v ruce; wind = 0..1.
+        void drawWorld(Render::DrawList& out, const ViewerState& state, float wind) const
+        {
+            out.setDebugTint(state.terrain.showsTextureQuality);
+            terrain.draw(out, state.terrain, state.view.position, state.displacement);
+            out.setVertexParams<VertexWind>(windOf(state, wind));
             drawPlaced(out, state, false);
             out.drawStatic(pieces);
             drawPlaced(out, state, true);
             drawHand(out, state);
-            drawHeat(out, state);
         }
 
         // Horky vzduch nad vsim, co se miha jako ohen; az po nem jen dest.
@@ -1661,7 +1879,7 @@ namespace
             out.setLight(light.toward, diffuse, ambient);
             if (sunCastsShadows)
             {
-                out.castShadows(pieces, shadowsOf(state, flash.power > 0.0f));
+                out.castShadows(sunCasters, shadowsOf(state, flash.power > 0.0f));
             }
 
             // ve dne pochoden proti slunci skoro nesviti: obraz nema rozsah, v
@@ -1673,10 +1891,7 @@ namespace
             const float lampStrength = 1.0f / (1.0f + 8.0f * excess);
             addLamps(out, state, lampStrength, mostLights);
 
-            drawPlaced(out, state, false);
-            out.drawStatic(pieces);
-            drawPlaced(out, state, true);
-            drawHand(out, state);
+            drawWorld(out, state, state.air.wind);
             if (state.particles)
             {
                 const float wind = state.windScale * state.air.wind;
@@ -1738,11 +1953,11 @@ namespace
             }
             else if (arg == "--hour")
             {
-                const bool valid = parseNumber(arguments.value(), game.startHour);
-                if (!valid || !(game.startHour >= 0.0f && game.startHour <= 24.0f))
-                {
-                    throw std::runtime_error("--hour chce cislo od 0 do 24 (treba 21.5)");
-                }
+                game.startHour = numberBetween(arguments.value(), 0.0f, 24.0f, "--hour chce cislo od 0 do 24 (treba 21.5)");
+            }
+            else if (arg == "--day-of-year")
+            {
+                game.dayOfYear = numberBetween(arguments.value(), 1, 365, "--day-of-year chce den v roce 1 az 365 (172 = 21. cervna)");
             }
             else if (arg == "--weather")
             {
@@ -1780,8 +1995,8 @@ namespace
             }
             else if (arg == "--shadow-range")
             {
-                game.start.shadowRange = numberBetween(arguments.value(), 0.0f, kLongestShadows,
-                    "--shadow-range chce dosah stinu v metrech 0 az 2000 (0 = bez stinu)");
+                game.chosenView.shadowRange = numberBetween(arguments.value(), 0.0f, kLongestShadows,
+                    "--shadow-range chce dosah stinu v metrech 0 az 15000 (0 = bez stinu)");
             }
             else if (arg == "--shadow-detail")
             {
@@ -1819,13 +2034,13 @@ namespace
             }
             else if (arg == "--displacement-range")
             {
-                game.start.displacement.reach = numberBetween(arguments.value(), kNearestDisplacement, kFarthestDisplacement,
-                    "--displacement-range chce 1 az 200 metru od kamery");
+                game.chosenView.displacementRange = numberBetween(arguments.value(), kNearestDisplacement, kFarthestDisplacement,
+                    "--displacement-range chce 1 az 3000 metru od kamery");
             }
             else if (arg == "--displacement-detail")
             {
-                game.start.displacement.finest = numberBetween(arguments.value(), kFinestDisplacement, kCoarsestDisplacement,
-                    "--displacement-detail chce nejkratsi hranu 0.02 az 2 metry");
+                game.chosenView.displacementDetail = numberBetween(arguments.value(), kFinestDisplacement, kCoarsestDisplacement,
+                    "--displacement-detail chce nejkratsi hranu 0.02 az 10 metru");
             }
             else if (arg == "--light-range")
             {
@@ -1854,7 +2069,7 @@ namespace
             }
             else if (arg == "--shadow-softness")
             {
-                game.start.softness = numberBetween(arguments.value(), 0.0f, kSoftest,
+                game.chosenView.shadowSoftness = numberBetween(arguments.value(), 0.0f, kSoftest,
                     "--shadow-softness chce nasobek 0 az 8 (1 = vychozi, 0 = ostre stiny)");
             }
             else if (arg == "--point-lights" || arg == "--shadow-casting-lights")
@@ -1871,7 +2086,7 @@ namespace
             }
             else
             {
-                arguments.unknown("--data, --scene, --walk, --no-camera-collision, --hour, --weather, --camera, --msaa, --shadow-range, --shadow-detail, "
+                arguments.unknown("--data, --scene, --walk, --no-camera-collision, --hour, --day-of-year, --weather, --camera, --msaa, --shadow-range, --shadow-detail, "
                                   "--shadow-refresh-interval, --wind, --parallax, --displacement-strength, --displacement-range, --displacement-detail, --light-range, --light-strength, --light-softness, --heat-haze, --shadow-min-size, --shadow-softness, --point-lights, --shadow-casting-lights, "
                                   "--particles, --torch, --world-cursor, --command-file");
             }
@@ -1889,7 +2104,8 @@ int main()
         parseArguments(arguments, options);
 
         Host::Settings& settings = options.settings;
-        settings.render.shadowMapSize = options.game.start.shadowRange > 0.0f ? 4096 : 0;
+        const float shadowRange = options.game.chosenView.shadowRange.value_or(options.game.start.shadowRange);
+        settings.render.shadowMapSize = shadowRange > 0.0f ? 4096 : 0;
         settings.width = 1280;
         settings.height = 720;
         settings.title = "Svet";

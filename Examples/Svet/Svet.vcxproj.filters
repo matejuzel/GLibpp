@@ -18,7 +18,19 @@
     <ClInclude Include="src\WorldCursor.h">
       <Filter>Zdrojové soubory</Filter>
     </ClInclude>
+    <ClInclude Include="src\Daylight.h">
+      <Filter>Zdrojové soubory</Filter>
+    </ClInclude>
     <ClInclude Include="src\HeatHaze.h">
+      <Filter>Zdrojové soubory</Filter>
+    </ClInclude>
+    <ClInclude Include="src\SceneView.h">
+      <Filter>Zdrojové soubory</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Terrain.h">
+      <Filter>Zdrojové soubory</Filter>
+    </ClInclude>
+    <ClInclude Include="src\VertexEarthCurvature.h">
       <Filter>Zdrojové soubory</Filter>
     </ClInclude>
     <ClInclude Include="src\Particles.h">
@@ -41,6 +53,12 @@
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
+    <CustomBuild Include="src\VertexEarthCurvature.glsl">
+      <Filter>Zdrojové soubory</Filter>
+    </CustomBuild>
+    <CustomBuild Include="src\VertexEarthCurvature.hlsl">
+      <Filter>Zdrojové soubory</Filter>
+    </CustomBuild>
     <CustomBuild Include="src\VertexParticles.glsl">
       <Filter>Zdrojové soubory</Filter>
     </CustomBuild>
@@ -55,6 +73,9 @@
     </CustomBuild>
   </ItemGroup>
   <ItemGroup>
+    <CudaCompile Include="src\VertexEarthCurvatureCUDA.cu">
+      <Filter>Zdrojové soubory</Filter>
+    </CudaCompile>
     <CudaCompile Include="src\VertexParticlesCUDA.cu">
       <Filter>Zdrojové soubory</Filter>
     </CudaCompile>

@@ -15,7 +15,7 @@ import os
 import re
 import sys
 
-OKNA = r"(GLibpp|Auto|Krychle|Fontana|Kulicky|Tatry|Svet|Sablona)\.exe"
+OKNA = r"(GLibpp|Auto|Krychle|Fontana|Kulicky|Svet|Sablona)\.exe"
 # kde se v prikazu objevi okenni program (i holym jmenem)
 OKNO = re.compile(r"\b" + OKNA + r"\b|verify\.ps1", re.IGNORECASE)
 

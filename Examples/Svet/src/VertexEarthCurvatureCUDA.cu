@@ -1,4 +1,4 @@
-﻿// Vertex shader Tater pro backend CUDA (jen s toolkitem, viz Tatry.vcxproj).
+﻿// Zakriveni Zeme pro backend CUDA (jen s toolkitem, viz Svet.vcxproj).
 
 #include "VertexKernelCUDA.h"
 #include "VertexEarthCurvature.h"

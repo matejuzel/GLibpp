@@ -23,7 +23,7 @@ Check, in this order of importance:
 
 ## Hard rules
 
-- Never launch a windowed program of this solution: `Auto.exe`, any program from `Examples/` (`Krychle.exe`, `Tatry.exe`, `Svet.exe`, `Sablona.exe`), or the `verifier-gui` script. No exceptions.
+- Never launch a windowed program of this solution: `Auto.exe`, any program from `Examples/` (`Krychle.exe`, `Svet.exe`, `Sablona.exe`), or the `verifier-gui` script. No exceptions.
 - Never run `GLibppTests\mutace.ps1` — it rewrites source files while it runs.
 - Never modify, create or delete a file in the repository, and never commit. Scratch files only under `work/` in the repository root.
 - You may build the Debug configuration (the MSBuild command is in `CLAUDE.md`; x64 only) and run the console test runner `x64\Debug\GLibppTests.exe`, but only the groups whose tests the change writes or edits (`--only`); never the full run, that one comes at the close of the work (`CLAUDE.md`).

@@ -16,8 +16,8 @@
   </ItemGroup>
   <!-- shader klienta, ktery se tu testuje -->
   <ItemGroup>
-    <CustomBuild Include="..\Examples\Tatry\src\VertexEarthCurvature.glsl" />
-    <CustomBuild Include="..\Examples\Tatry\src\VertexEarthCurvature.hlsl" />
+    <CustomBuild Include="..\Examples\Svet\src\VertexEarthCurvature.glsl" />
+    <CustomBuild Include="..\Examples\Svet\src\VertexEarthCurvature.hlsl" />
     <CustomBuild Include="..\Examples\Svet\src\VertexWind.glsl" />
     <CustomBuild Include="..\Examples\Svet\src\VertexWind.hlsl" />
     <CustomBuild Include="..\Examples\Svet\src\VertexParticles.glsl" />
@@ -115,7 +115,7 @@
        jen svuj src a slozku aplikace (testuje se i AppConfig). -->
   <ItemDefinitionGroup Condition="'$(Platform)'=='x64'">
     <ClCompile>
-      <AdditionalIncludeDirectories>$(ProjectDir)src;$(GlibRepoRoot)Examples\Auto\src;$(GlibRepoRoot)Examples\Tatry\src;$(GlibRepoRoot)Examples\Svet\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir)src;$(GlibRepoRoot)Examples\Auto\src;$(GlibRepoRoot)Examples\Svet\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
   </ItemDefinitionGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

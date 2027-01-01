@@ -7,7 +7,7 @@ berou z existujici sady, takze se site kryji a sdili textury i UV. Zdrojova data
   python presna_sit.py <slozka siti PLY s index.json> <sada klienta se scena.txt> <nova slozka>
 
 Priklad:
-  python Examples/Tatry/tools/presna_sit.py E:/terrainviews-data/derived/tin/tatry_1m_e025_f8 \
+  python Examples/Svet/tools/tatry/presna_sit.py E:/terrainviews-data/derived/tin/tatry_1m_e025_f8 \
       E:/terrainviews-data/export/glibpp_tatry/lod_blizko_r2_e1_f4_s10_m1 \
       E:/terrainviews-data/export/glibpp_tatry/lod_detail_r1_e025_f8_m1
 """
@@ -100,7 +100,7 @@ def main():
     with ProcessPoolExecutor(WORKERS) as pool:
         rows = sorted(pool.map(convert, jobs))
     lines = [
-        "# Tatry - nejblizsi uroven site (Examples/Tatry/tools/presna_sit.py)",
+        "# Tatry - nejblizsi uroven site (Examples/Svet/tools/tatry/presna_sit.py)",
         "# vysky: CUZK, UGKK SR, GUGiK",
         f"source {source}",
         f"center {center[0]:.2f} {center[1]:.2f}",

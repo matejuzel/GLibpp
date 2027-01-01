@@ -10,7 +10,7 @@
 
 #include <cmath>
 
-// Zakriveni Zeme s lomem svetla ve vzduchu: vlastni vertex shader Tater
+// Zakriveni Zeme s lomem svetla ve vzduchu: vlastni vertex shader terenu
 // (backlog Funkce-22, od Funkce-26 mimo engine).
 //
 // Bod ve vodorovne vzdalenosti d od kamery lezi proti rovine, ve ktere je svet

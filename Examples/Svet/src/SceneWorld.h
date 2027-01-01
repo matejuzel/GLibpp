@@ -153,10 +153,6 @@ namespace SceneWorld
                     place(parts, placement.transform, scatter.colored ? &placement.color : nullptr);
                 }
             }
-            if (m_world.pieces.empty())
-            {
-                throw invalid("nic nekresli");
-            }
             Core::Log::info("Svet: %zu kusu (z toho %zu umistenych modelu), %zu materialu podle %s",
                 m_world.pieces.size(), m_placedModels, m_materials.size(), scene.document->name().c_str());
             return std::move(m_world);

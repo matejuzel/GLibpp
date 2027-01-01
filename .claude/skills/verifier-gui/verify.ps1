@@ -20,7 +20,7 @@ param(
     # auto | gdi | d3d11 | d3d12: preda se jako --present a titulek pak musi jmenovat
     # tentyz prezenter za backendem (jinak FAIL); prazdne = co rika aplikace
     [ValidateSet("", "auto", "gdi", "d3d11", "d3d12")] [string]$Present = "",
-    # dalsi argumenty programu, napr. -AppArgs "--data","E:/.../sada" (priklad Tatry)
+    # dalsi argumenty programu, napr. -AppArgs "--data","E:/.../sada" (priklad Svet)
     [string[]]$AppArgs = @()
 )
 

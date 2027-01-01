@@ -1,6 +1,6 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
-  <!-- Priklad: prulet pripravenym 3D svetem - ctvrte pouziti enginu (backlog Funkce-18).
+  <!-- Priklad: prulet pripravenym 3D svetem (backlog Funkce-18), i nad Tatrami (Funkce-94).
        V repu je jen maly ukazkovy svet data\ukazkovy_svet; jina data pripravuje
        tools\priprav_svet.py z OBJ s materialy.
        Jen x64, stejne jako testy.
@@ -24,16 +24,22 @@
     <ClCompile Include="src\main.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="src\Daylight.h" />
     <ClInclude Include="src\HeatHaze.h" />
     <ClInclude Include="src\Particles.h" />
+    <ClInclude Include="src\SceneView.h" />
     <ClInclude Include="src\SceneWorld.h" />
     <ClInclude Include="src\SolidWorld.h" />
+    <ClInclude Include="src\Terrain.h" />
+    <ClInclude Include="src\VertexEarthCurvature.h" />
     <ClInclude Include="src\VertexParticles.h" />
     <ClInclude Include="src\VertexWind.h" />
     <ClInclude Include="src\Weather.h" />
     <ClInclude Include="src\WorldCursor.h" />
   </ItemGroup>
   <ItemGroup>
+    <CustomBuild Include="src\VertexEarthCurvature.glsl" />
+    <CustomBuild Include="src\VertexEarthCurvature.hlsl" />
     <CustomBuild Include="src\VertexParticles.glsl" />
     <CustomBuild Include="src\VertexParticles.hlsl" />
     <CustomBuild Include="src\VertexWind.glsl" />
@@ -41,6 +47,7 @@
   </ItemGroup>
   <!-- kernel vlastniho vertex shaderu - jen s toolkitem -->
   <ItemGroup Condition="'$(GlibHasCuda)' == 'true' And '$(Platform)' == 'x64'">
+    <CudaCompile Include="src\VertexEarthCurvatureCUDA.cu" />
     <CudaCompile Include="src\VertexParticlesCUDA.cu" />
     <CudaCompile Include="src\VertexWindCUDA.cu" />
   </ItemGroup>
