@@ -412,8 +412,8 @@ Ke každému úkolu, na kterém se pracovalo: jsou k němu testy a běžely? Ř�
 - **Napsané:** `ano` (kde), `návrh` = nejsou v projektu testů, `ne`, `netřeba` s důvodem (aplikace, dokumentace).
 - **Spuštěné:** datum a výsledek nad **dnešním** kódem. Když se testovaný kód potom změnil, platí `znovu`.
 - **Úmyslné chyby:** kolik jich je napsaných a jestli běžely; součet čekajících drží Test-15.
+
 **Celé testy:** prošly 2027-01-01 večer na stolním počítači s CUDA (kód `850182a`, 45 skupin, 5138 kontrol, 0 selhání).
-**Celé testy:** prošly 2027-01-01 na stolním počítači s CUDA (kód `8575aa2`, 3942 kontrol, 0 selhání). Novější změny (od `a324218`, včetně Funkce-56, 57, 94, 103, 106, 107, Chyba-37 a Streaming-19) celými testy ještě neprošly.
 
 | Úkol | Napsané | Spuštěné | Úmyslné chyby |
 |---|---|---|---|
