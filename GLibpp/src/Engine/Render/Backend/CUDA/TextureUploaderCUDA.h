@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include "CudaUtil.h"
 #include "PreparedTexture.h"
 #include "TextureUpload.h"
 
@@ -220,6 +221,7 @@ namespace GLibpp::Render
         }
 
     private:
+        CudaPoolTrim poolTrim;   // nahrane textury, ktere backend neprevzal, zanikly pred nahravacem
         cudaStream_t stream = nullptr;
         const char* broken = nullptr;
     };

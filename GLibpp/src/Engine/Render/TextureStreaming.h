@@ -588,11 +588,14 @@ namespace GLibpp::Render
         }
 
         TextureStreaming& streaming;
+        // Jen pracovni vlakno. Pred frontami: zanika az po nahranych texturach v
+        // nich, aby mohl vratit karte i jejich pamet.
+        std::optional<Uploader> uploader;
+
         Core::SpscQueue<Result> results;   // pracovni vlakno -> render
         Core::SpscQueue<Result> retired;   // render -> pracovni vlakno (k uvolneni)
 
         // jen pracovni vlakno
-        std::optional<Uploader> uploader;
         Result pending;          // vysledek, ktery se nevesel do plne fronty
         bool pendingFull = false;
 

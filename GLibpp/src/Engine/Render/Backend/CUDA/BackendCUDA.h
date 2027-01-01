@@ -48,11 +48,13 @@ namespace GLibpp::Render
 
     private:
 
+        CudaPoolTrim poolTrim;   // prvni clen: zanika posledni, az je vsechna pamet uvolnena
+
         ResidencyCUDA residency;
 
         // jeden stream pro vsechnu praci backendu - same-stream launche bezi
         // v poradi vydani, coz samo o sobe zachovava poradi draw commandu
-        cudaStream_t stream = nullptr;
+        CudaStream stream;
 
         // sticky chybovy stav - true => vsechny metody jsou tiche no-opy
         bool deviceBroken = false;
@@ -68,18 +70,18 @@ namespace GLibpp::Render
         // seznamy velkych a orezavanych trojuhelniku jedne davky (plni a ctou
         // je kernely, viz DrawBatchParamsCUDA::largeItems) a jejich pocitadla
         CudaBuffer<uint32_t> dLargeItems;
-        uint32_t* dLargeCount = nullptr;
+        CudaDeviceMemory<uint32_t> dLargeCount;
 
         // statistika trojuhelniku (FrameStats.h): pocitadlo na GPU, ktere
         // pricita kCountVisible, a pinned kopie, do ktere ho present precte
-        unsigned long long* dTriDrawn = nullptr;
-        unsigned long long* hTriDrawn = nullptr;
+        CudaDeviceMemory<unsigned long long> dTriDrawn;
+        CudaPinnedMemory<unsigned long long> hTriDrawn;
         FrameStats frameStats;
         bool missingKernelReported = false;
         bool frameStatsOn = false;
         // jediny nulovy offset na GPU - protejsek kSingleLevelOffset z DIB
         // (dynamicke textury bez urovni: sampler jede na urovni 0 bez vetveni)
-        uint32_t* dSingleLevelOffset = nullptr;
+        CudaDeviceMemory<uint32_t> dSingleLevelOffset;
 
         // ---- tabulka vykresleni (backlog Funkce-15) ----
         // Vykresleni se neodesilaji hned: kazda instance kazdeho drawMesh je
@@ -121,8 +123,8 @@ namespace GLibpp::Render
         static constexpr uint32_t kBatchVertexBudget = 4u << 20;   // vrcholu na davku
         static constexpr uint32_t kBatchTriBudget = 8u << 20;      // trojuhelniku na davku
 
-        DrawEntryCUDA* dEntries = nullptr;    // device kopie, ze ktere ctou kernely
-        DrawEntryCUDA* hEntries = nullptr;    // pinned staging, ktery plni host
+        CudaDeviceMemory<DrawEntryCUDA> dEntries;    // device kopie, ze ktere ctou kernely
+        CudaPinnedMemory<DrawEntryCUDA> hEntries;    // pinned staging, ktery plni host
         uint32_t entryArenaUsed = 0;    // radku v polovine aktualniho snimku
         uint32_t entryArenaBase = 0;    // zacatek poloviny aktualniho snimku (0 nebo kEntryArenaSlots / 2)
 
@@ -130,7 +132,7 @@ namespace GLibpp::Render
         // a zapise frameDone[N % 2]; obraz snimku N-1 se ukaze az ve snimku N,
         // po jeho udalosti (o snimek vetsi zpozdeni obrazu, zadne cekani na
         // dokresleni aktualniho snimku).
-        cudaEvent_t frameDone[2] = { nullptr, nullptr };
+        CudaEvent frameDone[2];
         uint32_t presentParity = 0;
         struct PendingPresent
         {
@@ -368,10 +370,12 @@ namespace GLibpp::Render
             {
                 throw std::runtime_error("BackendCUDA: inicializace CUDA runtime selhala");
             }
-            if (cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking) != cudaSuccess)
+            cudaStream_t createdStream = nullptr;
+            if (cudaStreamCreateWithFlags(&createdStream, cudaStreamNonBlocking) != cudaSuccess)
             {
                 throw std::runtime_error("BackendCUDA: cudaStreamCreateWithFlags selhalo");
             }
+            stream.reset(createdStream);
 
             // Pamet uvolnena do poolu (cudaFreeAsync: pracovni buffery, streamovane
             // textury) v nem zustane az do poloviny pameti GPU. Vychozi pool ji vraci
@@ -392,7 +396,7 @@ namespace GLibpp::Render
             void* p = nullptr;
             if (cudaMalloc(&p, sizeof(uint32_t)) == cudaSuccess)
             {
-                dSingleLevelOffset = static_cast<uint32_t*>(p);
+                dSingleLevelOffset.reset(static_cast<uint32_t*>(p));
                 const uint32_t zero = 0;
                 cudaMemcpy(dSingleLevelOffset, &zero, sizeof(uint32_t), cudaMemcpyHostToDevice);
             }
@@ -402,32 +406,37 @@ namespace GLibpp::Render
             {
                 throw std::runtime_error("BackendCUDA: alokace pocitadla velkych trojuhelniku selhala");
             }
-            dLargeCount = static_cast<uint32_t*>(lc);
+            dLargeCount.reset(static_cast<uint32_t*>(lc));
 
             void* td = nullptr;
             // nulovani na pracovnim streamu (non-blocking stream se s legacy
             // default streamem nesynchronizuje) a pockat na nej
-            if (cudaMalloc(&td, sizeof(unsigned long long)) != cudaSuccess
-                || cudaMemsetAsync(td, 0, sizeof(unsigned long long), stream) != cudaSuccess
-                || cudaStreamSynchronize(stream) != cudaSuccess)
+            if (cudaMalloc(&td, sizeof(unsigned long long)) != cudaSuccess)
             {
                 throw std::runtime_error("BackendCUDA: alokace pocitadla statistiky trojuhelniku selhala");
             }
-            dTriDrawn = static_cast<unsigned long long*>(td);
+            dTriDrawn.reset(static_cast<unsigned long long*>(td));
+            if (cudaMemsetAsync(td, 0, sizeof(unsigned long long), stream) != cudaSuccess
+                || cudaStreamSynchronize(stream) != cudaSuccess)
+            {
+                throw std::runtime_error("BackendCUDA: vynulovani pocitadla statistiky trojuhelniku selhalo");
+            }
             void* th = nullptr;
             if (cudaMallocHost(&th, 2 * sizeof(unsigned long long)) != cudaSuccess)
             {
                 throw std::runtime_error("BackendCUDA: alokace pinned pocitadla statistiky selhala");
             }
-            hTriDrawn = static_cast<unsigned long long*>(th);   // [2]: po snimcich jako h_present
+            hTriDrawn.reset(static_cast<unsigned long long*>(th));   // [2]: po snimcich jako h_present
             hTriDrawn[0] = hTriDrawn[1] = 0;
 
-            for (cudaEvent_t& e : frameDone)
+            for (CudaEvent& event : frameDone)
             {
-                if (cudaEventCreateWithFlags(&e, cudaEventDisableTiming) != cudaSuccess)
+                cudaEvent_t created = nullptr;
+                if (cudaEventCreateWithFlags(&created, cudaEventDisableTiming) != cudaSuccess)
                 {
                     throw std::runtime_error("BackendCUDA: vytvoreni udalosti konce snimku selhalo");
                 }
+                event.reset(created);
             }
 
             // arena tabulky vykresleni - pevna velikost, alokace jen tady
@@ -436,25 +445,21 @@ namespace GLibpp::Render
             {
                 throw std::runtime_error("BackendCUDA: alokace device tabulky vykresleni selhala");
             }
-            dEntries = static_cast<DrawEntryCUDA*>(de);
+            dEntries.reset(static_cast<DrawEntryCUDA*>(de));
 
             void* he = nullptr;
             if (cudaMallocHost(&he, size_t(kEntryArenaSlots) * sizeof(DrawEntryCUDA)) != cudaSuccess)
             {
                 throw std::runtime_error("BackendCUDA: alokace pinned tabulky vykresleni selhala");
             }
-            hEntries = static_cast<DrawEntryCUDA*>(he);
+            hEntries.reset(static_cast<DrawEntryCUDA*>(he));
         }
 
         ~BackendCUDA()
         {
             // bezi na render vlakne po skonceni vykreslovaci smycky; pred uvolnenim
-            // bufferu (dtory targetu v residency) musi byt stream idle
-            if (stream)
-            {
-                cudaStreamSynchronize(stream);
-                cudaStreamDestroy(stream);
-            }
+            // bufferu (dtory clenu a targetu v residency) musi byt stream idle
+            cudaStreamSynchronize(stream);
             residency.textureRefs.forEach([](auto& ref)
             {
                 if (ref.dRipTexels)
@@ -466,38 +471,7 @@ namespace GLibpp::Render
                     cudaFree(ref.dRipOffsets);
                 }
             });
-            if (dSingleLevelOffset)
-            {
-                cudaFree(dSingleLevelOffset);
-            }
-            if (dLargeCount)
-            {
-                cudaFree(dLargeCount);
-            }
-            if (dTriDrawn)
-            {
-                cudaFree(dTriDrawn);
-            }
-            if (hTriDrawn)
-            {
-                cudaFreeHost(hTriDrawn);
-            }
-            for (cudaEvent_t e : frameDone)
-            {
-                if (e)
-                {
-                    cudaEventDestroy(e);
-                }
-            }
-            if (dEntries)
-            {
-                cudaFree(dEntries);
-            }
-            if (hEntries)
-            {
-                cudaFreeHost(hEntries);
-            }
-            // zadny cudaDeviceReset - primary context uvolni proces pri exitu
+            // ostatni uvolni destruktory clenu; zadny cudaDeviceReset - primary context uvolni proces pri exitu
         }
 
         BackendCUDA(const BackendCUDA&) = delete;

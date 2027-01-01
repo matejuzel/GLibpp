@@ -39,6 +39,7 @@ cudaError_t cudaMemsetAsync(void*, int, size_t, cudaStream_t stream = 0);
 cudaError_t cudaMemGetInfo(size_t*, size_t*);
 cudaError_t cudaDeviceGetDefaultMemPool(cudaMemPool_t*, int);
 cudaError_t cudaMemPoolSetAttribute(cudaMemPool_t, cudaMemPoolAttr, void*);
+cudaError_t cudaMemPoolTrimTo(cudaMemPool_t, size_t);
 
 cudaError_t cudaStreamCreateWithFlags(cudaStream_t*, unsigned int);
 cudaError_t cudaStreamDestroy(cudaStream_t);

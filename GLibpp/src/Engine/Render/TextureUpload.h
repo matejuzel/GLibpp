@@ -31,7 +31,9 @@ namespace GLibpp::Render
     //   ~Uploader()                              na vlakne hostitele, az pracovni
     //                                            vlakno skoncilo - nahravac s
     //                                            kontextem vazanym na vlakno
-    //                                            (OpenGL) si ho musi uklidit sam
+    //                                            (OpenGL) si ho musi uklidit sam.
+    //                                            Vsechny Staged, ktere backend
+    //                                            neprevzal, zaniknou pred nim
     //   bool Backend::textureAttach(h, Staged&&)  render vlakno, mezi snimky
     //
     // Backend bez vlastniho nahravace dostane CpuTextureUploader: textura zustane

@@ -24,6 +24,73 @@ namespace GLibpp::Render
         return false;
     }
 
+    // Vlastnik jednoho prostredku CUDA (pamet, stream, udalost): pri zaniku ho
+    // zrusi funkci Release. Diky nemu po sobe uklidi i konstruktor, ktery
+    // v pulce vyhodi vyjimku. Predava se jako obycejny ukazatel; rucne se
+    // uvolnit nesmi, jen pres reset.
+    template<typename Pointer, auto Release>
+    class CudaOwned
+    {
+    public:
+        CudaOwned() = default;
+        CudaOwned(const CudaOwned&) = delete;
+        CudaOwned& operator=(const CudaOwned&) = delete;
+
+        ~CudaOwned()
+        {
+            reset();
+        }
+
+        // Prevezme prostredek; dosavadni zrusi.
+        void reset(Pointer next = nullptr) noexcept
+        {
+            if (pointer)
+            {
+                (void)Release(pointer);
+            }
+            pointer = next;
+        }
+
+        operator Pointer() const noexcept
+        {
+            return pointer;
+        }
+
+    private:
+        Pointer pointer = nullptr;
+    };
+
+    template<typename T>
+    using CudaDeviceMemory = CudaOwned<T*, &cudaFree>;       // z cudaMalloc
+
+    template<typename T>
+    using CudaPinnedMemory = CudaOwned<T*, &cudaFreeHost>;   // z cudaMallocHost
+
+    using CudaStream = CudaOwned<cudaStream_t, &cudaStreamDestroy>;
+    using CudaEvent = CudaOwned<cudaEvent_t, &cudaEventDestroy>;
+
+    // Pri zaniku vrati karte pamet, kterou drzi vychozi pool a nikdo ji
+    // nepouziva (prah uvolneni nastavuje BackendCUDA): po vymene backendu za
+    // behu by ji jinak proces drzel az do konce. Patri pred cleny, ktere pamet
+    // z poolu uvolnuji, aby zanikl az po nich. Dalsi vykreslovani s CUDA si pak
+    // o pamet rekne znovu, takze jeho prvni snimky mohou byt delsi.
+    class CudaPoolTrim
+    {
+    public:
+        CudaPoolTrim() = default;
+        CudaPoolTrim(const CudaPoolTrim&) = delete;
+        CudaPoolTrim& operator=(const CudaPoolTrim&) = delete;
+
+        ~CudaPoolTrim()
+        {
+            cudaMemPool_t pool = nullptr;
+            if (cudaDeviceGetDefaultMemPool(&pool, 0) == cudaSuccess)
+            {
+                (void)cudaMemPoolTrimTo(pool, 0);
+            }
+        }
+    };
+
     // RAII device buffer - roste geometricky, nikdy se nezmensuje (stejna strategie
     // jako scratch buffery DIB backendu); obsah se pri growth NEZACHOVAVA (scratch)
     template<typename T>

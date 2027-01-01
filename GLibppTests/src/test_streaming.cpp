@@ -175,17 +175,38 @@ namespace
         Render::StagedStatus next = Render::StagedStatus::Ready;   // stav nove nahranych
         std::vector<Render::StagedStatus*> live;                      // stavy jeste nezapojenych
         uint32_t staged = 0;
+        bool uploaderEnded = false;
+        int aliveWhenUploaderEnded = 0;   // kolik nahranych textur nahravac prezilo
     };
     UploadControl* gUpload = nullptr;
+    int gAliveStaged = 0;                 // prave existujici obsahy nahranych textur
+
+    struct FakeStagedContent
+    {
+        Render::StagedStatus status;
+
+        explicit FakeStagedContent(Render::StagedStatus status) noexcept : status(status)
+        {
+            ++gAliveStaged;
+        }
+
+        FakeStagedContent(const FakeStagedContent&) = delete;
+        FakeStagedContent& operator=(const FakeStagedContent&) = delete;
+
+        ~FakeStagedContent()
+        {
+            --gAliveStaged;
+        }
+    };
 
     struct FakeStaged
     {
-        std::unique_ptr<Render::StagedStatus> state;
+        std::unique_ptr<FakeStagedContent> state;
         uint32_t width = 0;
 
         Render::StagedStatus status() noexcept
         {
-            return state ? *state : Render::StagedStatus::Failed;
+            return state ? state->status : Render::StagedStatus::Failed;
         }
 
         const char* error() const noexcept
@@ -196,10 +217,23 @@ namespace
 
     struct FakeUploader
     {
+        FakeUploader() = default;
+        FakeUploader(const FakeUploader&) = delete;
+        FakeUploader& operator=(const FakeUploader&) = delete;
+
+        ~FakeUploader()
+        {
+            if (gUpload)
+            {
+                gUpload->uploaderEnded = true;
+                gUpload->aliveWhenUploaderEnded = gAliveStaged;
+            }
+        }
+
         FakeStaged stage(Render::PreparedTexture&& t) noexcept
         {
-            FakeStaged s{ std::make_unique<Render::StagedStatus>(gUpload->next), t.data.width };
-            gUpload->live.push_back(s.state.get());
+            FakeStaged s{ std::make_unique<FakeStagedContent>(gUpload->next), t.data.width };
+            gUpload->live.push_back(&s.state->status);
             ++gUpload->staged;
             return s;
         }
@@ -574,6 +608,32 @@ namespace GLibppTests
         gUpload = nullptr;
     }
 
+    // Konec vykreslovani s rozdelanou praci: nahrane textury, ktere backend
+    // neprevzal (jedna drzena render stranou, jedna ve fronte), zaniknou pred
+    // nahravacem - ten pak muze vratit karte i jejich pamet (TextureUpload.h).
+    void testUploaderEndsLast()
+    {
+        UploadControl control;
+        control.next = Render::StagedStatus::Pending;
+        gUpload = &control;
+        {
+            Assets::ResourceManager res;
+            const TextureHandle base = res.textureRegister(solid(1, 1, 0xFF000000u));
+            const TextureHandle a = res.textureRegisterStreamed(base);
+            const TextureHandle b = res.textureRegisterStreamed(base);
+            Render::TextureStreaming streaming(res, &fakeLoad);
+            Render::TextureStreamer<AsyncBackend> streamer(streaming);
+            AsyncBackend backend;
+            check(streaming.load(a, "w2") && streaming.load(b, "w3"), "konec nahravani: dva pozadavky");
+            while (streamer.workOne()) {}
+            streamer.applyResults(backend, 1);
+            check(gAliveStaged == 2 && backend.calls.empty(), "konec nahravani: obe nahrane textury jeste cekaji na prevzeti");
+        }
+        check(control.uploaderEnded && control.aliveWhenUploaderEnded == 0 && gAliveStaged == 0,
+            "konec nahravani: neprevzate textury zaniknou pred nahravacem");
+        gUpload = nullptr;
+    }
+
     // Render strana streamovani nad skutecnym DIB (CpuTextureUploader):
     // applyResults - zapojeni, vymena, pusteni - na halde nic nealokuje ani
     // neuvolni; vysledky (dlouha cesta, zbytky textury, stary obsah) uvolni
@@ -664,6 +724,7 @@ namespace GLibppTests
         testDibResidency();
         testRenderSideNoHeap();
         testAsyncUpload();
+        testUploaderEndsLast();
         testRetryBackoff();
 
         // ladici odstin v shaderu TexturedLit: bila nemeni nic, kanal se nasobi

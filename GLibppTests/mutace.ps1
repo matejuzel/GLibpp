@@ -4829,6 +4829,16 @@ $mutations = @(
                         continue;
                     }   // nahrava se, pristi snimek' }) },
 
+    @{ Name = "nahravani: nahravac zanikne driv nez nahrane textury"; File = $textureStreaming; Edits = @(
+        @{ Old = '        std::optional<Uploader> uploader;
+'
+           New = '' },
+        @{ Old = '        bool pendingFull = false;
+'
+           New = '        bool pendingFull = false;
+        std::optional<Uploader> uploader;
+' }) },
+
     @{ Name = "nahravani: nepovedene nahrani se zapoji"; File = $textureStreaming; Edits = @(
         @{ Old = 'if (status == StagedStatus::Failed)'
            New = 'if (false)' }) },

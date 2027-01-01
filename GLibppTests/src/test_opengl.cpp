@@ -1031,7 +1031,7 @@ namespace OpenGLTest
         FakeGL::linksBeforeFailure = 1;
         check(contains(thrown([] { GuardedBackendFakeGL backend; }), "'osy'") && FakeGL::nothingLeft(), "druhy program nejde sestavit: uklidi se i prvni");
         int linked = 1;
-        for (const char* const name : { "'hloubka'", "'hloubka s vic vzorky'", "'panel hloubky'", "'panel hloubky s vic vzorky'", "'panel mapy stinu'", "'statistika" })
+        for (const char* const name : { "'2D pres obraz'", "'hloubka'", "'hloubka s vic vzorky'", "'panel hloubky'", "'panel hloubky s vic vzorky'", "'panel mapy stinu'", "'statistika" })
         {
             FakeGL::linksBeforeFailure = ++linked;
             check(contains(thrown([] { GuardedBackendFakeGL backend; }), name) && FakeGL::nothingLeft(),
