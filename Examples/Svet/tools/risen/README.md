@@ -23,6 +23,8 @@ $P -B $T/risen/risenpocasi.py $HRA $O/risen_svet
 $P -B $T/risen/risenvitr.py $HRA $O/risen_svet $O/risen_svet_vitr
 # 6. místní mlha, prach, tříšť, kouř, listí -> castice.json a obrázky castice_*.png do hotové scény
 $P -B $T/risen/risencastice.py $HRA $O/risen_svet_vitr
+# 7. kolizní model hry -> kolize.json a sítě kolize_*.glmesh do hotové scény (asi půl minuty)
+$P -B $T/risen/risenkolize.py $HRA $O/risen_svet_vitr
 ```
 
 ```bat
@@ -60,6 +62,7 @@ Užitečné přepínače: `export_risen.py --bez-vegetace`, `--dosah-vegetace 80
 | `risenpocasi.py` | krok 4; tabulka `TRACKS` = význam křivek hry, `WEATHERS` = co přepíná klávesa P |
 | `risenvitr.py` | krok 5; ohyb každého vrcholu stromů, keřů a trávy pro `VertexWind.h` |
 | `risencastice.py` | krok 6; zdroje částic hry (kde jsou, jak létají, jak vypadají) pro `Particles.h` |
+| `risenkolize.py` | krok 7; kolizní sítě, kvádry, kapsle a koule hry pro `SolidWorld.h` |
 | `nahled_stromu.py` | obrázek všech stromů vedle siluet ze hry, bez okna |
 
 ## Jak to funguje
@@ -85,6 +88,10 @@ Užitečné přepínače: `export_risen.py --bez-vegetace`, `--dosah-vegetace 80
   čte beze změny a na rozsah obrazu je převede křivkou. Bažina, tábory a jeskyně jsou zóny s vlastním počasím.
 - **Jeskyně:** hra je osvětluje jen pochodněmi. Tady mají slabé světlo v barvě své mlhy a předpočítané stínění
   se zesvětlí (`MIN_SHADE` v `export_risen.py`), jinak by byly černé.
+- **Kolize:** hra naráží do vlastních zjednodušených sítí a tvarů, kterých je po umístění asi 1 milion trojúhelníků (kreslených
+  17,9). Převezme se, co stojí pevně: terén, stavby, objekty a kmeny. Dveře, předměty, postavy a spouštěče ne, takže se
+  dveřmi projde; neviditelné zábrany hry také ne. Kapsle mají jen 12 druhů poměru stran, výška i poloměr ale sedí. Bez kroku 7
+  (nebo bez `kolize.json` v `include`) se naráží do kresleného světa. Ukáže je `set display collision`.
 - **Dosah a úrovně detailu** jsou v `scena.json` u každého dílu modelu; formát popisuje `GLibpp/src/Engine/Assets/SceneDescription.h`.
 - **Starší scény** (`scena.txt`, `pocasi.txt`, `castice.txt`) převede `python Examples/Svet/tools/preved_scenu.py <složka>`;
   sítě a obrázky zůstanou, jak jsou.

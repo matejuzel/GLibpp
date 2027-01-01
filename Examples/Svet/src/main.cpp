@@ -350,6 +350,7 @@ namespace
             std::string file;
             size_t pieces = 0;
             size_t solidPieces = 0;
+            bool ownCollision = false;   // scena ma vlastni kolizni model
             double loadSeconds = 0.0;    // cteni a stavba sveta
             double solidSeconds = 0.0;   // priprava kolizi
         };
@@ -398,7 +399,8 @@ namespace
             }
             scene = Assets::readScene(Core::pathFromUtf8(context.assets.path(sceneFile)));
             Assets::warnUnknownSections(scene,
-                { SceneWorld::kHandSection, Weather::kWeatherSection, Weather::kZonesSection, Particles::kParticlesSection },
+                { SceneWorld::kHandSection, Weather::kWeatherSection, Weather::kZonesSection, Particles::kParticlesSection,
+                  SolidWorld::kCollisionSection },
                 { Particles::kEmitterComponent });
             SceneWorld::World world = SceneWorld::Builder(context.assets, context.resources, kHandParts).build(scene);
             if (start.torch && world.hand.empty())
@@ -409,7 +411,11 @@ namespace
             facts.pieces = world.pieces.size();
             facts.loadSeconds = secondsSince(loadingBegan);
             const auto solidBegan = std::chrono::steady_clock::now();
-            const std::vector<Assets::MeshInstance> obstacles = SolidWorld::solidPiecesOf(context.resources, world.pieces);
+            const Assets::SceneSection* const collision = scene.section(SolidWorld::kCollisionSection);
+            const std::vector<Assets::MeshInstance> obstacles = collision
+                ? SolidWorld::collisionPiecesOf(collision->value, context.assets)
+                : SolidWorld::solidPiecesOf(context.resources, world.pieces);
+            facts.ownCollision = collision != nullptr;
             solid = Physics::CollisionWorld(SolidWorld::trianglesOf(context.resources, obstacles));
             facts.solidSeconds = secondsSince(solidBegan);
             facts.solidPieces = obstacles.size();
@@ -997,7 +1003,8 @@ namespace
                                                 : "save scene " + state.editedScene + " ji přepíše");
             out.print(std::format("{} kusů světa, {} modelů k vložení, {} vložených objektů, {} světel",
                 facts.pieces, models.size(), state.placed.size(), lampCount(state)));
-            out.print(std::format("kolize: {} kusů, {} trojúhelníků", facts.solidPieces, solid.triangleCount()));
+            out.print(std::format("kolize {}: {} kusů, {} trojúhelníků",
+                facts.ownCollision ? "z vlastního modelu scény" : "z kresleného světa", facts.solidPieces, solid.triangleCount()));
             out.print(std::format("načtení {:.1f} s: scéna s modely a texturami {:.1f} s, kolize {:.1f} s (spuštění grafiky navíc)",
                 facts.loadSeconds + facts.solidSeconds, facts.loadSeconds, facts.solidSeconds));
         }
