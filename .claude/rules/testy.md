@@ -8,8 +8,8 @@ paths:
 The solution holds a second project, **`GLibppTests`** (`GLibppTests/`, x64 only) — a console runner with no framework: `src/TestRunner.h` gives `check()`/`section()` and counts failures, each suite is one `runXxxTests()` called from `src/main.cpp`, exit code 0 means everything passed. The solution build above builds it too; run it with:
 
 ```sh
-./x64/Debug/GLibppTests.exe --only shadow,staticset   # groups of the part being changed; an unknown name lists them
-./x64/Debug/GLibppTests.exe                           # all, only with the owner's yes (CLAUDE.md)
+./x64/Debug/GLibppTests.exe --only shadow,staticset   # only the groups whose tests are being written or changed; an unknown name lists them
+./x64/Debug/GLibppTests.exe                           # all: at the close of the work, or before the next one if skipped; with the owner's yes (CLAUDE.md)
 ```
 
 The two slow suites are split into groups that can run at the same time, each in its own process: `opengl.base`, `opengl.scenes`, `opengl.light` and `d3d12.base`, `d3d12.scenes`, `d3d12.light` (software card with the debug layer), `d3d12.cardscenes`, `d3d12.cardlight` (the real card). `--only opengl` or `--only d3d12` still runs all parts of one suite. A new scene for both backends goes into `BackendScenes::runDrawingScenes` or `runLightScenes`, one place for all of them.

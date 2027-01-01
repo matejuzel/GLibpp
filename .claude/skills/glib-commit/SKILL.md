@@ -41,11 +41,11 @@ Celé řešení v Debug|x64 musí projít bez varování (Release si vlastník p
 
 ## 3. Testy
 
-Solution staví i projekt `GLibppTests`. Skupiny té části, která se měnila, spusť vždy (`--only`). **Všechny testy jen se svolením vlastníka** (2026-12-30): před commitem, který mění engine, se zeptej; když neproběhnou, napiš do zprávy commitu „neověřeno: celé testy“. Změna jen v aplikaci, datech nebo dokumentaci testy enginu nepotřebuje. Exit 0 = prošly.
+Solution staví i projekt `GLibppTests`. Před commitem spusť jen skupiny, jejichž testy se změnou vznikly nebo se upravovaly (`--only`). **Všechny testy běží až na závěr práce** (typicky na konci dne), a když se přeskočí, před dalším vývojem; vždy se svolením vlastníka (2027-01-01, `CLAUDE.md`). Kvůli commitu se na ně neptej; když ještě neproběhly, napiš do zprávy commitu „neověřeno: celé testy“. Změna jen v aplikaci, datech nebo dokumentaci testy enginu nepotřebuje. Exit 0 = prošly.
 
 ```powershell
-& ".\x64\Debug\GLibppTests.exe" --only shadow,staticset   # skupiny měněné části
-& ".\x64\Debug\GLibppTests.exe"                          # všechny, jen se svolením
+& ".\x64\Debug\GLibppTests.exe" --only shadow,staticset   # jen právě psané nebo upravené testy
+& ".\x64\Debug\GLibppTests.exe"                          # všechny, na závěr práce a se svolením
 ```
 
 Při selhání **necommituj**. Testy sahají na skutečné hlavičky enginu, takže selhání znamená regresi, ne rozbitý test.

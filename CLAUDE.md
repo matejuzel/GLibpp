@@ -13,9 +13,9 @@ Only **x64** builds; the `Win32`/`x86` configurations cannot compile, so never f
 "/c/Program Files/Microsoft Visual Studio/2022/Community/MSBuild/Current/Bin/MSBuild.exe" \
   GLibpp.sln -p:Configuration=Debug -p:Platform=x64 -v:minimal -m
 
-# tests: console runner, exit code 0 = all passed; the groups of the part being changed (seconds):
+# tests: console runner, exit code 0 = all passed; only the groups whose tests are being written or changed (seconds):
 ./x64/Debug/GLibppTests.exe --only shadow,staticset
-# all of them (over a minute): only with the owner's yes, see "When a change is done"
+# all of them (over a minute): at the close of the work, with the owner's yes, see "When a change is done"
 ./x64/Debug/GLibppTests.exe
 ```
 
@@ -67,18 +67,20 @@ A change to the engine, the host or a backend is finished only when all of this 
 
 1. **Tests come from the contract**, not from what the code happens to do, and never pin a bug. Every new invariant has a deliberate mistake in `GLibppTests\mutace.ps1`, written with the test, and `mutace.ps1 -Check` passes (every pattern still matches the code). Running the mutations is not part of finishing a change (below). **Tests are written for the engine only** (owner, 2026-12-29): features of the engine, the host and the backends get tests; the applications (the demo, the examples, their data tools) need none for now. Their existing tests stay and must pass.
 2. **An independent reviewer has read it before the commit**: the agent `glib-reviewer` (Opus 5.5, medium effort; "review", "code review" and "CR" all mean this). Its findings are fixed or recorded in the backlog.
-3. **The whole solution builds in Debug without warnings and the tests of the changed part pass** (`--only`). All tests run only with the owner's yes (next paragraph). Release is the owner's to build.
+3. **The whole solution builds in Debug without warnings and the tests written or changed with it pass** (`--only`). The full run comes at the close of the work (below). Release is the owner's to build.
 4. **What shows in a window was run** through `verifier-gui` (after asking; on the desktop with CUDA without asking) and the screenshots were looked at.
 5. **On the machine without CUDA**, after touching `Renderer`, `FramePipeline`, `Host::run`, `DemoGame` or the backend interface: `glib-cuda-check`. The same after touching CUDA code. That is "compiled with stand-ins", not "verified with CUDA".
 6. **The written record matches the code, in the same change** (the docs for each item are written with the item, even inside a batch): `docs/backlog.md` (status with date and commit, the "Stav k" line, a row in *Změny*, new problems as new items), `docs/schema/aplikace.html`, the contract comment at every public declaration, and this file or a rule under `.claude/rules/` when a fact in it changed.
 
 **Every task has a row in the table *Testy k úkolům* in `docs/backlog.md`** (owner, 2026-12-31): are tests for it written, and did they run on the code as it is now. Add the row with the first code of the task, update it whenever its tests are written or run, and put `znovu` there when the tested code changed after the last run. Report the same two facts when a task is handed over.
 
-**Tests wait for the end of a larger batch** (owner, 2026-12-31; goes before the per-item test runs in the points above and in *Checks run in batches*). While working on an item, only build what it touches; write its tests and mutations and run them together with those of the other items when a larger batch of tasks is finished. Until then the item's row says `ne` or `návrh`. Do not offer or start a test run after each item; when the batch looks finished, say which rows wait and ask. A commit asked for earlier says "neověřeno" for them.
+**While working, run only the tests being written; everything else at the end of the day** (owner, 2027-01-01; on both machines; replaces the rules of 2026-12-30 and 2026-12-31 on when tests run). While developing, run only the groups whose tests are being written or changed right now (`GLibppTests.exe --only <groups>`; an unknown name lists them), not every group the change could affect. Writing tests may wait for the end of a larger batch; until then the item's row in *Testy k úkolům* says `ne` or `návrh`.
 
-**All tests run only with the owner's yes** (owner, 2026-12-30). While working, run just the groups of the part being changed (`GLibppTests.exe --only <groups>`; an unknown name lists them). Ask for the full run before a commit that changes the engine and after a large rework, once for the whole batch; an earlier yes does not carry over. A change that touches only an application, its data or the documentation needs no engine tests. When the full run did not happen, the commit message says so as "neověřeno". This holds for delegated agents too: they run only the groups they need.
+- **The full run comes at the close of the work**, typically at the end of the day: say which rows wait and ask the owner whether to run it now. It still needs the owner's yes, and an earlier yes does not carry over.
+- **When it was skipped, it comes before the next development**, for example the next morning, on whichever machine the work continues: the line *Celé testy* above the table *Testy k úkolům* in `docs/backlog.md` says whether the last state was tested. If it says they are owed, propose the run before starting new work. Update the line after every full run and whenever one is skipped.
+- A commit made before the full run says "neověřeno: celé testy". A change that touches only an application, its data or the documentation needs no engine tests. Delegated agents follow the same rule.
 
-**Checks run in batches** (owner, 2026-12-11). Work goes in batches of 3–4 backlog items. Per item: points 2, 3 and 6 — build, the reviewer and the docs (tests at the end of a larger batch, above) — and `mutace.ps1 -Check` (seconds; a pattern the item broke is fixed at once, not found at the end of the batch). Once per batch, before its commits: `glib-cuda-check` (point 5), `docs/schema/over.ps1` and the encoding check.
+**Checks run in batches** (owner, 2026-12-11). Work goes in batches of 3–4 backlog items. Per item: points 2, 3 and 6 — build, the reviewer and the docs (only the tests being written, above) — and `mutace.ps1 -Check` (seconds; a pattern the item broke is fixed at once, not found at the end of the batch). Once per batch, before its commits: `glib-cuda-check` (point 5), `docs/schema/over.ps1` and the encoding check.
 
 **Ask before every launch: now, or later?** (owner, 2026-12-15). Before launching a windowed program, ask the owner whether to run it now or defer it to a later task or batch; a deferred launch is carried in the report and the backlog as "neověřeno" until it happens. Not on the desktop with CUDA (exception above): there launch without asking.
 
