@@ -53,10 +53,14 @@
 //   klavesa pod Esc    konzole pres horni pulku obrazu (engine, Funkce-77);
 //                      "show help" vypise prikazy, treba "set hour 22", "set
 //                      weather Slunecno", "set walk on", "show camera position"
+//   I                  okenko vlevo dole: vyska kamery (v Tatrach nad morem) a nad zemi,
+//                      vzdalenost ke kurzoru, ktery stoji, jinak ke stredu obrazu, smer,
+//                      zorny uhel, rychlost, cas; od zacatku s prepinacem --info-panel,
+//                      v konzoli "set infopanel on" (InfoPanel.h)
 //   kurzor ve svete    zapne "set marker on" nebo prepinac --world-cursor; lezi na
 //                      povrchu uprostred obrazu. Sipky a PageUp / PageDown s
 //                      nim pohnou a zustane na miste, s drzenym R ho otaceji,
-//                      Shift rychle, Ctrl jemne; Enter ho pusti za pohledem,
+//                      Shift rychle, Ctrl jemne, stejnou rychlosti jako let (kolecko mysi); Enter ho pusti za pohledem,
 //                      nebo zastavi. Na numerickem bloku 8 2 4 6 posun, 9 3
 //                      vyska, 7 1 otaceni, 5 jako Enter. "add object <model>" na nej vlozi model ze
 //                      sceny, "remove object" ho odebere a "save scene <jmeno>"
@@ -190,6 +194,7 @@
 
 #include "Daylight.h"
 #include "HeatHaze.h"
+#include "InfoPanel.h"
 #include "Particles.h"
 #include "SceneView.h"
 #include "SceneWorld.h"
@@ -291,6 +296,7 @@ namespace
         Weather::Air air;         // vzduch, ktery k nemu plynule prechazi
 
         WorldCursor cursor;
+        InfoPanel::State panel;             // klavesa I: okenko s udaji o kamere
         std::vector<PlacedObject> placed;   // stoji, proto se neinterpoluji
         std::string editedScene;            // jmeno sceny, kterou smi "save scene" prepsat; prazdne = zadna
         std::filesystem::file_time_type editedAt{};   // kdy jsme ji naposled cetli nebo psali
@@ -303,6 +309,7 @@ namespace
             out.day = a.day + (b.day - a.day) * t;
             out.air = Weather::mix(a.air, b.air, t);
             out.cursor = Lerp(a.cursor, b.cursor, t);
+            out.panel.open = a.panel.open + (b.panel.open - a.panel.open) * t;
         }
     };
 
@@ -395,6 +402,7 @@ namespace
         std::vector<std::string> keptObjects;     // texty objektu bez modelu, jen se ulozi zpatky
         std::vector<std::string> objectSources;   // texty objektu ze sceny, ktere jde odebrat
         WorldCursorLook cursorLook;
+        InfoPanel::Look panelLook;
 
         // Pro prikaz "show scene"; vyplni setup.
         struct SceneFacts
@@ -414,7 +422,7 @@ namespace
 
         static constexpr size_t kHandParts = 8;
         static constexpr float kMinSpeed = 1.0f;             // m/s
-        static constexpr float kMaxSpeed = 3000.0f;
+        static constexpr float kMaxSpeed = SceneView::kFastest;
         static constexpr double kSkipRate = 0.12;            // dne za sekundu pri pretaceni
         static constexpr float kWeatherTau = 1.2f;           // s, casova konstanta prechodu pocasi
         static constexpr float kStartHeight = 150.0f;        // m nad pocatkem, odkud je videt cely svet
@@ -431,7 +439,7 @@ namespace
             }
             const size_t heatColumns = lampCount(state) + 1;
             return 17 + Weather::Sky::kCommands + Particles::System::kCommands + Render::PointLights::kMax + 1 + kHandParts + heatColumns
-                + placedParts + WorldCursorLook::kCommands + terrain.drawListCapacity()
+                + placedParts + WorldCursorLook::kCommands + InfoPanel::Look::kCommands + terrain.drawListCapacity()
                 + surroundings.drawListCapacity();
         }
 
@@ -502,6 +510,7 @@ namespace
             models = std::move(world.models);
             lampModel = world.handModel;
             cursorLook.setup(context.resources);
+            panelLook.setup(context);
             heat.setup(context.resources);
 
             initial = start;
@@ -735,7 +744,84 @@ namespace
             state.surroundings.setEarthAs(state.terrain);
             surroundings.selectLevels(state.surroundings, sight);
             surroundings.streamTextures(sight, step.textures);
-            state.cursor.update(keys, solid, state.view.position.rounded(), state.view.forward(), state.view.right(), step.dt);
+            state.panel.update(step.dt);
+            if (state.cursor.shown || state.panel.visible())
+            {
+                const std::optional<float> sightLength = distanceAlong(state, state.view.forward());
+                state.cursor.update(keys, placeAhead(state, sightLength), state.view.right(), state.baseSpeed, step.dt);
+                measureForPanel(state, sightLength);
+            }
+        }
+
+        // Jak daleko (m) je od kamery danym smerem (jednotkovy) neco pevneho nebo teren.
+        std::optional<float> distanceAlong(const ViewerState& state, const Vec4& direction) const
+        {
+            constexpr float kPart = 200.0f;   // m; dlouhy paprsek by naraz prosel moc trojuhelniku
+            constexpr int kParts = 10;
+            std::optional<float> nearest;
+            for (int part = 0; part < kParts && !nearest && solid.triangleCount() > 0; ++part)
+            {
+                const float before = kPart * float(part);
+                const Vec4 from = (state.view.position + direction * before).rounded();
+                const std::optional<Physics::SweepHit> hit = Physics::sweepSphere(solid, 0.0f, from, direction * kPart);
+                if (hit)
+                {
+                    nearest = before + hit->fraction * kPart;
+                }
+            }
+            const float bend = terrain.bendOf(state.terrain);
+            for (const Terrain::Ground* const ground : { &terrain, &surroundings })
+            {
+                const std::optional<float> hit = ground->distanceAlong(state.view.position, direction, bend, nearest.value_or(state.farPlane));
+                if (hit)
+                {
+                    nearest = hit;
+                }
+            }
+            return nearest;
+        }
+
+        // O kolik niz se misto sveta kresli kvuli zakriveni Zeme.
+        float dropOf(const ViewerState& state, const Vec4& place) const
+        {
+            const Vec4 offset = WorldPosition(place) - state.view.position;
+            return terrain.bendOf(state.terrain) * (offset.x * offset.x + offset.z * offset.z);
+        }
+
+        // Misto sveta, kam se kamera diva; do prazdna kousek pred ni.
+        Vec4 placeAhead(const ViewerState& state, const std::optional<float>& distance) const
+        {
+            constexpr float kInAir = 10.0f;   // m
+            Vec4 place = (state.view.position + state.view.forward() * distance.value_or(kInAir)).rounded();
+            place.y += dropOf(state, place);
+            return place;
+        }
+
+        // Kurzor, ktery stoji, je cilem mereni sam; jinak to je stred obrazu.
+        static bool measuresToCursor(const ViewerState& state)
+        {
+            return state.cursor.shown && !state.cursor.follows;
+        }
+
+        void measureForPanel(ViewerState& state, const std::optional<float>& sightLength) const
+        {
+            if (!state.panel.visible())
+            {
+                return;
+            }
+            state.panel.aboveGround = distanceAlong(state, kUp * -1.0f);
+            if (measuresToCursor(state))
+            {
+                Vec4 seen = state.cursor.position;
+                seen.y -= dropOf(state, seen);
+                state.panel.distance = (WorldPosition(seen) - state.view.position).length();
+                state.panel.targetHeight = state.cursor.position.y;
+            }
+            else
+            {
+                state.panel.distance = sightLength;
+                state.panel.targetHeight = placeAhead(state, sightLength).y;
+            }
         }
 
         // Nastaveni pro konzoli; menene hodnoty jsou v ViewerState jako u klaves.
@@ -760,6 +846,18 @@ namespace
                 },
                 [](ViewerState& state, const Arguments& arguments) { return turnCamera(state, arguments); });
             describeKeys(commands);
+            commands.addSetting({
+                .name = "infopanel",
+                .parameters = "on | off | toggle",
+                .description = "okénko s výškou kamery, vzdáleností ke kurzoru nebo ke středu obrazu a dalšími údaji",
+                .choices = { "on", "off", "toggle" },
+                .partOfView = false,
+            },
+                [](ViewerState& state) { return std::string(state.panel.shown ? "on" : "off"); },
+                [](ViewerState& state, const Arguments& arguments)
+                {
+                    return arguments.count() == 1 && arguments.flag(0, state.panel.shown);
+                });
             registerLensCommands(commands);
             commands.addSetting({
                 .name = "walk",
@@ -1008,6 +1106,7 @@ namespace
             {
                 commands.describeKey("+ -", "rychlost letu");
             }
+            commands.describeKey("I", "okénko s výškou kamery, vzdáleností a dalšími údaji");
             commands.describeKey("R", "drž: šipky a PageUp / PageDown kurzor ve světě otáčejí, jinak ho posouvají");
             commands.describeKey("NUM1 NUM2 NUM3 NUM4 NUM6 NUM7 NUM8 NUM9", "posun a otáčení kurzoru ve světě");
             commands.describeKey("Enter NUM5", "kurzor ve světě jede za pohledem, nebo stojí");
@@ -1175,7 +1274,7 @@ namespace
                 out.fail("čekám jméno modelu, nabídka se ukáže při psaní");
                 return;
             }
-            state.cursor.aim(solid, state.view.position.rounded(), state.view.forward());   // kurzor zapnuty v temze kroku
+            state.cursor.aim(placeAhead(state, distanceAlong(state, state.view.forward())));   // kurzor zapnuty v temze kroku
             PlacedObject object{
                 .model = size_t(model - models.begin()),
                 .place = state.cursor.place(),
@@ -1476,6 +1575,10 @@ namespace
             {
                 state.specular = !state.specular;
                 Core::Log::info("Svet: odlesky %s", state.specular ? "zapnute" : "vypnute");
+            }
+            if (keys.wasPressed(Input::KeyMap::KEY_I))
+            {
+                state.panel.shown = !state.panel.shown;
             }
             if (keys.wasPressed(Input::KeyMap::KEY_K))
             {
@@ -1952,7 +2055,76 @@ namespace
             {
                 drawInFixedLight(out, state, frame.pointLights);
             }
-            cursorLook.draw(out, state.cursor, state.view.position.rounded());
+            WorldCursor seenCursor = state.cursor;
+            seenCursor.position.y -= dropOf(state, state.cursor.position);
+            cursorLook.draw(out, seenCursor, state.view.position.rounded());
+            if (state.panel.visible())
+            {
+                panelLook.draw(out, panelRows(state), state.panel.open, frame.viewport);
+            }
+        }
+
+        InfoPanel::Rows panelRows(const ViewerState& state) const
+        {
+            // skutecne misto na Zemi ma vysky nad morem, vymysleny svet jen nad svou nulou
+            const char* const heightUnit = daylight ? " m n. m." : " m";
+            const float cameraHeight = float(state.view.position.y);
+            InfoPanel::Rows rows;
+            rows.add("Výška kamery").add("{:.0f}{}", cameraHeight, heightUnit);
+            InfoPanel::Text& above = rows.add("Nad zemí");
+            if (state.panel.aboveGround)
+            {
+                above.addLength(*state.panel.aboveGround);
+            }
+            else
+            {
+                above.add("–");
+            }
+            InfoPanel::Text& distance = rows.add(measuresToCursor(state) ? "Ke kurzoru" : "Ke středu obrazu");
+            if (state.panel.distance)
+            {
+                distance.addLength(*state.panel.distance);
+                rows.add("Výška cíle").add("{:.0f}{} ({:+.0f})", state.panel.targetHeight, heightUnit, state.panel.targetHeight - cameraHeight);
+            }
+            else
+            {
+                distance.add("–");
+            }
+            addDirection(rows.add("Směr a sklon"), state);
+            InfoPanel::Text& lens = rows.add("Zorný úhel");
+            lens.addDecimal(state.fov, 1);
+            lens.add("° (");
+            lens.addDecimal(std::tan(GLibpp::Math::deg2rad(Terrain::Sight::kUsualFov) * 0.5f) / std::tan(GLibpp::Math::deg2rad(state.fov) * 0.5f), 1);
+            lens.add("×)");
+            rows.add("Rychlost (nastavená)").add("{:.0f} ({:.0f}) km/h", state.velocity.length() * 3.6f, state.baseSpeed * 3.6f);
+            rows.add("Poloha x, z").add("{:.0f}, {:.0f} m", state.view.position.x, state.view.position.z);
+            if (hasDayTime())
+            {
+                const int minutes = int(timeOfDay(state.day) * kMinutesPerDay + 0.5) % int(kMinutesPerDay);
+                InfoPanel::Text& time = rows.add(daylight ? "Čas, výška slunce" : "Čas");
+                time.add("{}:{:02}", minutes / 60, minutes % 60);
+                if (daylight)
+                {
+                    time.add(", {:.0f}°", GLibpp::Math::rad2deg(Daylight::sunPosition(*daylight, state.day).elevation));
+                }
+            }
+            if (!climate.kinds.empty())
+            {
+                rows.add("Počasí").add("{}", climate.kinds[state.weather].name);
+            }
+            return rows;
+        }
+
+        // Azimut od severu po smeru hodin; bez skutecneho severu je jim osa -Z.
+        void addDirection(InfoPanel::Text& out, const ViewerState& state) const
+        {
+            constexpr const char* kSides[] = { "S", "SV", "V", "JV", "J", "JZ", "Z", "SZ" };
+            const double turned = state.view.yaw * kDegreesPerRadian - (daylight ? daylight->northTurn : 0.0);
+            const double azimuth = turned - std::floor(turned / 360.0) * 360.0;
+            const size_t side = size_t(std::floor(azimuth / 45.0 + 0.5)) % std::size(kSides);
+            out.add("{} {:.0f}°, ", kSides[side], azimuth);
+            out.addDecimal(state.view.pitch * kDegreesPerRadian, 1);
+            out.add("°");
         }
 
         // Mlha je svetlejsi nez dalka: rozptyluje svetlo oblohy i slunce kolem sebe.
@@ -2198,6 +2370,10 @@ namespace
             {
                 game.walkAtStart = true;
             }
+            else if (arg == "--info-panel")
+            {
+                game.start.panel.shown = true;
+            }
             else if (arg == "--world-cursor")
             {
                 game.start.cursor.shown = true;
@@ -2301,7 +2477,7 @@ namespace
             {
                 arguments.unknown("--data, --scene, --walk, --no-camera-collision, --hour, --day-of-year, --weather, --camera, --msaa, --shadow-range, --shadow-detail, "
                                   "--shadow-refresh-interval, --wind, --parallax, --displacement-strength, --displacement-range, --displacement-detail, --light-range, --light-strength, --light-softness, --heat-haze, --shadow-min-size, --shadow-softness, --point-lights, --shadow-casting-lights, "
-                                  "--particles, --torch, --world-cursor, --command-file");
+                                  "--particles, --torch, --world-cursor, --info-panel, --command-file");
             }
         }
     }

@@ -36,6 +36,7 @@
     <ClInclude Include="src\VertexWind.h" />
     <ClInclude Include="src\Weather.h" />
     <ClInclude Include="src\WorldCursor.h" />
+    <ClInclude Include="src\InfoPanel.h" />
   </ItemGroup>
   <ItemGroup>
     <CustomBuild Include="src\VertexEarthCurvature.glsl" />

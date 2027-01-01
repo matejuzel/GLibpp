@@ -54,9 +54,9 @@ struct WorldCursor
             * Mtx4::RotationZ(GLibpp::Math::deg2rad(roll));
     }
 
-    // Jeden krok logiky. eye, ahead, right = kamera; ahead a right jednotkove.
-    void update(const GLibpp::Input::Keyboard& keys, const GLibpp::Physics::CollisionWorld& solid,
-                const Vec4& eye, const Vec4& ahead, const Vec4& right, float dt)
+    // Jeden krok logiky. aimed = misto, kam se kamera diva; right = jeji jednotkovy smer doprava,
+    // speed = m/s.
+    void update(const GLibpp::Input::Keyboard& keys, const Vec4& aimed, const Vec4& right, float speed, float dt)
     {
         using GLibpp::Input::KeyMap;
         if (!shown)
@@ -80,7 +80,7 @@ struct WorldCursor
         }
         else if (keys.isDown(KeyMap::KEY_CTRL))
         {
-            pace = 0.2f;
+            pace = 0.25f;
         }
 
         yaw += turn * kTurnSpeed * pace * dt;
@@ -95,29 +95,26 @@ struct WorldCursor
         {
             follows = false;
             const Vec4 forward(right.z, 0.0f, -right.x, 0.0f);   // vodorovne od kamery
-            const float distance = kMoveSpeed * pace * dt;
+            const float distance = speed * pace * dt;
             position = position + (right * sideways + forward * away + Vec4(0.0f, up, 0.0f, 0.0f)) * distance;
             position.w = 1.0f;
         }
 
-        aim(solid, eye, ahead);
+        aim(aimed);
     }
 
     // Kurzor, ktery jede za pohledem, presune tam, kam se kamera diva.
-    void aim(const GLibpp::Physics::CollisionWorld& solid, const Vec4& eye, const Vec4& ahead)
+    void aim(const Vec4& aimed)
     {
         if (follows)
         {
-            position = aimedPlace(solid, eye, ahead);
+            position = aimed;
         }
     }
 
 private:
 
-    static constexpr float kMoveSpeed = 1.5f;    // m/s
     static constexpr float kTurnSpeed = 90.0f;   // stupnu za sekundu
-    static constexpr float kReach = 200.0f;      // m, dal se povrch nehleda
-    static constexpr float kInAir = 10.0f;       // m pred kamerou, kdyz se diva do prazdna
 
     // -1, 0 nebo 1; kazdy smer ma dve klavesy
     static float axis(const GLibpp::Input::Keyboard& keys,
@@ -127,14 +124,6 @@ private:
         const float plus = keys.isDown(positive) || keys.isDown(positiveToo) ? 1.0f : 0.0f;
         const float minus = keys.isDown(negative) || keys.isDown(negativeToo) ? 1.0f : 0.0f;
         return plus - minus;
-    }
-
-    static Vec4 aimedPlace(const GLibpp::Physics::CollisionWorld& solid, const Vec4& eye, const Vec4& ahead)
-    {
-        const std::optional<GLibpp::Physics::SweepHit> hit = GLibpp::Physics::sweepSphere(solid, 0.0f, eye, ahead * kReach);
-        Vec4 place = eye + ahead * (hit ? hit->fraction * kReach : kInAir);
-        place.w = 1.0f;
-        return place;
     }
 };
 

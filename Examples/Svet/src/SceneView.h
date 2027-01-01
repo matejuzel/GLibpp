@@ -3,7 +3,7 @@
 // Jak se na scenu divat na zacatku (backlog Funkce-94): kamera, rychlost letu a
 // dosahy, ktere zalezi na velikosti sveta. Nepovinna cast sceny "view":
 //
-//   "view": { "fov": 60, "near": 5, "far": 90000, "speed": 150,
+//   "view": { "fov": 60, "near": 5, "far": 200000, "speed": 150,
 //             "shadowRange": 10000, "shadowSoftness": 0, "shadowReach": 12000,
 //             "displacementRange": 600, "displacementDetail": 0.3, "originStep": 1024 }
 //
@@ -24,6 +24,7 @@ struct SceneView
     static constexpr float kNarrowestView = 0.1f;   // stupne
     static constexpr float kWidestView = 150.0f;
     static constexpr float kLongestOriginStep = 10000.0f;   // m
+    static constexpr float kFastest = 20000.0f;   // m/s, zakladni rychlost letu i kurzoru
 
     std::optional<float> fov;
     std::optional<float> nearPlane;
@@ -49,7 +50,7 @@ struct SceneView
             .fov = between("fov", kNarrowestView, kWidestView),
             .nearPlane = between("near", 0.02f, 9.0f),
             .farPlane = between("far", 10.0f, 200000.0f),
-            .speed = between("speed", 1.0f, 3000.0f),
+            .speed = between("speed", 1.0f, kFastest),
             .shadowRange = between("shadowRange", 0.0f, 15000.0f),
             .shadowSoftness = between("shadowSoftness", 0.0f, 8.0f),
             .shadowReach = between("shadowReach", 1.0f, 100000.0f),

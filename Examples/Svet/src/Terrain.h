@@ -339,6 +339,46 @@ namespace Terrain
             }
         }
 
+        // Vzdalenost (m) ve smeru direction (jednotkovy), kde paprsek od eye potka teren
+        // tak, jak se kresli zakriveny (bendOf); nullopt = do limit ho nepotka. Meri se na
+        // nejhrubsi siti, od presnejsi se lisi asi o metr.
+        std::optional<float> distanceAlong(const WorldPosition& eye, const Vec4& direction, float bend, float limit) const
+        {
+            struct Crossing
+            {
+                float entry;
+                uint32_t block;
+            };
+            std::array<Crossing, kMaxBlocks> crossings;
+            size_t count = 0;
+            for (size_t i = 0; i < m_blocks.size(); ++i)
+            {
+                const std::optional<float> entry = Box{ m_blocks[i].boundsMin, m_blocks[i].boundsMax }.entryOf(eye, direction, bend);
+                if (entry && *entry < limit)
+                {
+                    crossings[count++] = { .entry = *entry, .block = uint32_t(i) };
+                }
+            }
+            std::sort(crossings.begin(), crossings.begin() + count, [](const Crossing& a, const Crossing& b)
+            {
+                return a.entry < b.entry;
+            });
+            std::optional<float> nearest;
+            for (size_t i = 0; i < count; ++i)
+            {
+                if (nearest && crossings[i].entry > *nearest)
+                {
+                    break;
+                }
+                const std::optional<float> hit = m_blocks[crossings[i].block].shape.distanceAlong(eye, direction, bend, nearest.value_or(limit));
+                if (hit)
+                {
+                    nearest = hit;
+                }
+            }
+            return nearest;
+        }
+
         // Hloubka (m ve smeru pohledu), pred kterou v obraze zadny teren neni, nejvyse
         // limit. Jde po spodnim okraji obrazu: teren pod nim videt neni a nad nim az za
         // mistem, kde okraj teren potka. nullopt = neda se rict: pohled moc strmy, kamera
@@ -501,8 +541,176 @@ namespace Terrain
             uint32_t most = 0;      // kusu naraz
         };
 
+        // Obalka ve svete; dokud ji nic nerozsiri, je obracena (prazdna).
+        struct Box
+        {
+            Vec4 min{ 1e30f, 1e30f, 1e30f, 1.0f };
+            Vec4 max{ -1e30f, -1e30f, -1e30f, 1.0f };
+
+            void extend(const Vec4& point)
+            {
+                min = Vec4(std::min(min.x, point.x), std::min(min.y, point.y), std::min(min.z, point.z), 1.0f);
+                max = Vec4(std::max(max.x, point.x), std::max(max.y, point.y), std::max(max.z, point.z), 1.0f);
+            }
+
+            // Kde paprsek vstoupi do obalky rozsirene dolu o pokles zakriveni; uvnitr 0, mimo nullopt.
+            std::optional<float> entryOf(const WorldPosition& eye, const Vec4& direction, float bend) const
+            {
+                const Vec4 low = WorldPosition(min) - eye;
+                const Vec4 high = WorldPosition(max) - eye;
+                const float farX = std::max(std::fabs(low.x), std::fabs(high.x));
+                const float farZ = std::max(std::fabs(low.z), std::fabs(high.z));
+                const float drop = bend * (farX * farX + farZ * farZ);
+                const float from[3] = { low.x, low.y - drop, low.z };
+                const float to[3] = { high.x, high.y, high.z };
+                const float along[3] = { direction.x, direction.y, direction.z };
+                float entry = 0.0f;
+                float exit = std::numeric_limits<float>::max();
+                for (int axis = 0; axis < 3; ++axis)
+                {
+                    if (std::fabs(along[axis]) < 1e-9f)
+                    {
+                        if (from[axis] > 0.0f || to[axis] < 0.0f)
+                        {
+                            return std::nullopt;
+                        }
+                        continue;
+                    }
+                    const float first = from[axis] / along[axis];
+                    const float second = to[axis] / along[axis];
+                    entry = std::max(entry, std::min(first, second));
+                    exit = std::min(exit, std::max(first, second));
+                }
+                return entry <= exit ? std::optional<float>(entry) : std::nullopt;
+            }
+        };
+
+        // Nejhrubsi sit kusu k mereni; site v ResourceManageru smi za behu cist jen vykreslovani.
+        struct Shape
+        {
+            std::vector<std::array<float, 3>> points;   // od center
+            std::vector<uint32_t> indices;              // trojuhelniky serazene podle policek
+            WorldPosition center;
+
+            // indexy [first, end) jednoho policka site
+            struct Cell
+            {
+                Box box;
+                size_t first = 0;
+                size_t end = 0;
+            };
+            std::vector<Cell> cells;
+
+            void copyFrom(const Geometry::MeshData& mesh, const Vec4& meshCenter)
+            {
+                points.reserve(mesh.positions.size());
+                for (const Vec4& point : mesh.positions)
+                {
+                    points.push_back({ point.x, point.y, point.z });
+                }
+                center = meshCenter;
+                splitToCells(mesh.indices);
+            }
+
+            // Policka 16 x 16 podle prvniho vrcholu: paprsek pak zkousi jen trojuhelniky kolem sebe.
+            void splitToCells(const std::vector<uint32_t>& triangles)
+            {
+                constexpr int kPerSide = 16;
+                Box whole;
+                for (const std::array<float, 3>& point : points)
+                {
+                    whole.extend(Vec4(point[0], point[1], point[2], 1.0f));
+                }
+                const auto stepOf = [](float value, float low, float high)
+                {
+                    const float part = high > low ? (value - low) / (high - low) : 0.0f;
+                    return std::clamp(static_cast<int>(part * kPerSide), 0, kPerSide - 1);
+                };
+                std::vector<std::vector<uint32_t>> sorted(kPerSide * kPerSide);
+                for (size_t i = 0; i + 2 < triangles.size(); i += 3)
+                {
+                    const std::array<float, 3>& corner = points[triangles[i]];
+                    const int column = stepOf(corner[0], whole.min.x, whole.max.x);
+                    const int row = stepOf(corner[2], whole.min.z, whole.max.z);
+                    std::vector<uint32_t>& cell = sorted[size_t(row) * kPerSide + column];
+                    cell.insert(cell.end(), { triangles[i], triangles[i + 1], triangles[i + 2] });
+                }
+                indices.reserve(triangles.size());
+                for (const std::vector<uint32_t>& cell : sorted)
+                {
+                    if (cell.empty())
+                    {
+                        continue;
+                    }
+                    Cell added;
+                    added.first = indices.size();
+                    added.end = added.first + cell.size();
+                    for (const uint32_t index : cell)
+                    {
+                        const std::array<float, 3>& point = points[index];
+                        added.box.extend((center + Vec4(point[0], point[1], point[2], 0.0f)).rounded());
+                    }
+                    indices.insert(indices.end(), cell.begin(), cell.end());
+                    cells.push_back(added);
+                }
+            }
+
+            // viz Ground::distanceAlong; blizsi nez limit
+            std::optional<float> distanceAlong(const WorldPosition& eye, const Vec4& direction, float bend, float limit) const
+            {
+                constexpr float kTolerance = 1e-3f;   // at paprsek nepropadne hranou mezi trojuhelniky
+                const Vec4 offset = WorldPosition(center) - eye;
+                const auto seen = [&](uint32_t index)
+                {
+                    const std::array<float, 3>& point = points[index];
+                    const float x = point[0] + offset.x;
+                    const float z = point[2] + offset.z;
+                    return Vec4(x, point[1] + offset.y - bend * (x * x + z * z), z, 0.0f);
+                };
+                std::optional<float> nearest;
+                for (const Cell& cell : cells)
+                {
+                    const std::optional<float> entry = cell.box.entryOf(eye, direction, bend);
+                    if (!entry || *entry > nearest.value_or(limit))
+                    {
+                        continue;
+                    }
+                    for (size_t i = cell.first; i < cell.end; i += 3)
+                    {
+                        const Vec4 corner = seen(indices[i]);
+                        const Vec4 edge1 = seen(indices[i + 1]) - corner;
+                        const Vec4 edge2 = seen(indices[i + 2]) - corner;
+                        const Vec4 across = Vec4::cross(direction, edge2);
+                        const float determinant = Vec4::dot(edge1, across);
+                        if (std::fabs(determinant) < 1e-9f)
+                        {
+                            continue;
+                        }
+                        const float u = -Vec4::dot(corner, across) / determinant;
+                        if (u < -kTolerance || u > 1.0f + kTolerance)
+                        {
+                            continue;
+                        }
+                        const Vec4 upright = Vec4::cross(corner * -1.0f, edge1);
+                        const float v = Vec4::dot(direction, upright) / determinant;
+                        if (v < -kTolerance || u + v > 1.0f + kTolerance)
+                        {
+                            continue;
+                        }
+                        const float distance = Vec4::dot(edge2, upright) / determinant;
+                        if (distance > 0.0f && distance < nearest.value_or(limit))
+                        {
+                            nearest = distance;
+                        }
+                    }
+                }
+                return nearest;
+            }
+        };
+
         struct Block
         {
+            Shape shape;
             std::array<Assets::MeshInstance, kMaxLevels> levels;
             Assets::MeshInstance relief;      // nejpresnejsi sit s posunutym povrchem
             bool hasRelief = false;
@@ -736,6 +944,10 @@ namespace Terrain
             {
                 const auto [mesh, center] = context.assets.centeredMesh(meshFile(context.assets, level, name), centerGrid);
                 block.extendBounds(context.resources.meshBounds(mesh), center);
+                if (level + 1 == m_levels.size())
+                {
+                    block.shape.copyFrom(context.resources.meshGet(mesh), center);
+                }
                 block.levels[level] = Assets::MeshInstance{
                     .mesh = mesh,
                     .localTransform = Mtx4::Translation(center.x, center.y, center.z),

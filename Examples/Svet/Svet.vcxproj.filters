@@ -15,6 +15,9 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="src\InfoPanel.h">
+      <Filter>Zdrojové soubory</Filter>
+    </ClInclude>
     <ClInclude Include="src\WorldCursor.h">
       <Filter>Zdrojové soubory</Filter>
     </ClInclude>
