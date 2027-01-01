@@ -72,6 +72,7 @@ namespace BackendFailuresTest
         bool depthTarget = false;   // vznik hloubkoveho targetu
         bool draw = false;          // kresleni
         bool upload = false;        // meshRegister / textureRegister
+        bool uploadEnd = false;     // uploadFinish
 
         // kolik barevnych targetu / kresleni se jeste povede, nez dalsi
         // selze (-1 = bez omezeni)
@@ -210,6 +211,14 @@ namespace BackendFailuresTest
         }
 
         void drawAxis(const Render::DrawingState&, const Mtx4&) {}
+
+        void uploadFinish()
+        {
+            if (fail.uploadEnd)
+            {
+                throw std::bad_alloc();
+            }
+        }
 
         void clear(const Render::DrawingState&) noexcept
         {
@@ -854,6 +863,22 @@ namespace BackendFailuresTest
             uploadThrew = true;
         }
         check(uploadThrew, "FramePipeline: kdyz backend asset nenahraje, uploadResources vyhodi vyjimku");
+
+        // totez, kdyz se nepovede az dokonceni posledni davky
+        fail.reset();
+        Assets::ResourceManager finished;
+        FailingPipeline third(b.backend, finished, game, states, 60.0, 100, 80);
+        fail.uploadEnd = true;
+        bool finishThrew = false;
+        try
+        {
+            third.uploadResources();
+        }
+        catch (const std::bad_alloc&)
+        {
+            finishThrew = true;
+        }
+        check(finishThrew, "FramePipeline: kdyz backend nahrani nedokonci, uploadResources vyhodi vyjimku");
     }
 
     // ---- 5) plny draw list (chovani z Release, Stabilita-5) ----

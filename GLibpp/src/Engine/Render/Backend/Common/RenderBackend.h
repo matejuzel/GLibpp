@@ -72,6 +72,7 @@ namespace GLibpp::Render
             { b.vertexShaderRegister(shader) } -> std::same_as<void>;
             { b.textureRegister(texture, textureData) } -> std::same_as<void>;
             { b.textureReserve(texture) } -> std::same_as<void>;
+            { b.uploadFinish() } -> std::same_as<void>;
             { b.textureStream(texture, static_cast<PreparedTexture&&>(prepared), retired) } -> std::same_as<bool>;
             { b.textureEvict(texture, retired) } noexcept -> std::same_as<void>;
             { constB.textureResident(texture) } noexcept -> std::same_as<bool>;

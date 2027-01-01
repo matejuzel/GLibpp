@@ -140,6 +140,7 @@ $backendD3D12 = "GLibpp\src\Engine\Render\Backend\D3D12\BackendD3D12.h"
 $queueD3D12 = "GLibpp\src\Engine\Render\Backend\D3D12\CommandQueueD3D12.h"
 $geometryD3D12 = "GLibpp\src\Engine\Render\Backend\D3D12\GeometryPipelineD3D12.h"
 $meshD3D12 = "GLibpp\src\Engine\Render\Backend\D3D12\MeshD3D12.h"
+$meshMemoryD3D12 = "GLibpp\src\Engine\Render\Backend\D3D12\MeshMemoryD3D12.h"
 $memoryD3D12 = "GLibpp\src\Engine\Render\Backend\D3D12\UploadMemoryD3D12.h"
 $textureD3D12 = "GLibpp\src\Engine\Render\Backend\D3D12\TextureD3D12.h"
 $mipmapsD3D12 = "GLibpp\src\Engine\Render\Backend\D3D12\MipmapsD3D12.h"
@@ -3766,15 +3767,34 @@ $mutations = @(
     @{ Name = "d3d12: bez textury chybi svetlo"; File = $hlslMeshPixel; Edits = @(
         @{ Old = 'if (id != kTexturedLit && id != kTexturedLitColored)'
            New = 'if (id != kTexturedLitColored)' }) },
-    @{ Name = "d3d12: mesh bez dat na karte"; File = $meshD3D12; Edits = @(
-        @{ Old = 'if (ID3D12GraphicsCommandList* const list = commands.list())
-            {
-                list->CopyBufferRegion(buffer.Get(), 0, upload.Get(), 0, bytes);
-            }'
-           New = 'if (ID3D12GraphicsCommandList* const list = commands.list()) ;' }) },
-    @{ Name = "d3d12: mesh se nahraje bez cekani"; File = $meshD3D12; Edits = @(
-        @{ Old = 'verifyD3D12(commands.submitAndWait(), what);'
+    @{ Name = "d3d12: mesh bez dat na karte"; File = $meshMemoryD3D12; Edits = @(
+        @{ Old = 'list->CopyBufferRegion(target.buffer.Get(), target.used, copy.buffer.Get(), copy.used, bytes);'
            New = '' }) },
+    @{ Name = "d3d12: kopie meshe po snimku zacina ve stavu pro cteni"; File = $meshMemoryD3D12; Edits = @(
+        @{ Old = 'block.readable = false;'
+           New = '' }) },
+    @{ Name = "d3d12: mesh vetsi nez blok dostane maly"; File = $meshMemoryD3D12; Edits = @(
+        @{ Old = 'std::max(bytes, std::clamp(total, kSmallestBlock, kLargestBlock))'
+           New = 'std::clamp(total, kSmallestBlock, kLargestBlock)' }) },
+    @{ Name = "d3d12: nenahrane meshe se pri startu neohlasi"; File = $backendD3D12; Edits = @(
+        @{ Old = 'verifyD3D12(submitAndWait(), "meshe nejdou nahrat");'
+           New = 'submitAndWait();' }) },
+    @{ Name = "snimek: nahrani assetu se pri startu nedokonci"; File = $framePipeline; Edits = @(
+        @{ Old = 'backend.uploadFinish();'
+           New = '' }) },
+    @{ Name = "d3d12: mesh se cte bez cekani na kopii"; File = $meshMemoryD3D12; Edits = @(
+        @{ Old = 'transitionD3D12(*list, *target.buffer.Get(), D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_GENERIC_READ);'
+           New = '' }) },
+    @{ Name = "d3d12: meshe v bloku se prekryvaji"; File = $meshMemoryD3D12; Edits = @(
+        @{ Old = 'target.used = aligned(target.used + bytes);'
+           New = '' }) },
+    @{ Name = "d3d12: kazdy mesh ma vlastni blok"; File = $meshMemoryD3D12; Edits = @(
+        @{ Old = 'if (last.used <= last.size && bytes <= last.size - last.used)'
+           New = 'if (false)' }) },
+    @{ Name = "d3d12: kopie meshu zustanou v pameti"; File = $meshMemoryD3D12; Edits = @(
+        @{ Old = '            waiting = 0;
+            copies.clear();'
+           New = '            copies.clear();' }) },
     @{ Name = "d3d12: normaly na miste UV"; File = $meshD3D12; Edits = @(
         @{ Old = 'normals = start + normalsAt;'
            New = 'normals = start + uvsAt;' }) },

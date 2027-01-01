@@ -57,6 +57,9 @@ namespace GLibpp::Render
 
         void textureRegister(Assets::TextureHandle, const Assets::TextureData&) {}
 
+        // registrace nahrava hned, nic nezbyva
+        void uploadFinish() {}
+
         TargetHandle textureTargetGet(Assets::TextureHandle) noexcept
         {
             return TARGET_INVALID;

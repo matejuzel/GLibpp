@@ -622,6 +622,15 @@ namespace GLibpp::Render
             backend.textureReserve(h);
         }
 
+        // Konec nahravani assetu pri startu (FramePipeline::uploadResources):
+        // backend, ktery nahrava po davkach, tu dokonci posledni. Selhani =
+        // vyjimka (start), aby se neukazalo az poskozenym snimkem. Vychozi nic
+        // nedela.
+        void uploadFinish()
+        {
+            backend.uploadFinish();
+        }
+
         // uvolni obsah mista (retired viz textureStream); misto bez obsahu se nemeni
         void textureEvict(Assets::TextureHandle h, PreparedTexture* retired = nullptr) noexcept
         {

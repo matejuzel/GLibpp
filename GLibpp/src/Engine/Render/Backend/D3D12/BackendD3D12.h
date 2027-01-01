@@ -8,6 +8,7 @@
 #include "HandleMap.h"
 #include "Log.h"
 #include "MeshD3D12.h"
+#include "MeshMemoryD3D12.h"
 #include "MeshDrawItem.h"
 #include "MipmapsD3D12.h"
 #include "PreparedTexture.h"
@@ -62,6 +63,8 @@ namespace GLibpp::Render
         ResourceViewsD3D12 views{ context.device() };   // fronta drzi i mista v ni
         CommandQueueD3D12 commands{ context.device() };
         UploadMemoryD3D12 memory{ context.device() };
+        static constexpr size_t kMeshBatchBytes = size_t(64) << 20;   // kolik pameti smi pri startu zabrat kopie meshu
+        MeshMemoryD3D12 meshMemory{ context.device() };
         MipmapsD3D12 mipmaps{ context.device() };
         GeometryPipelineD3D12 geometry{ context.device(), memory, views };
         TriangleCounterD3D12 counter{ context.device() };
@@ -163,9 +166,19 @@ namespace GLibpp::Render
             behindOf = nullptr;
             const HRESULT result = commands.submitAndWait();
             memory.reset();
+            meshMemory.submitted();
             geometry.memoryReset();
             counter.finished();
             return result;
+        }
+
+        // Dokonci zapsane kopie meshu; hazi, kdyz je karta neprovede.
+        void submitMeshes()
+        {
+            if (meshMemory.waitingBytes() > 0)
+            {
+                verifyD3D12(submitAndWait(), "meshe nejdou nahrat");
+            }
         }
 
         // Dynamicka textura je target; naplni se daty a pocka na kartu.
@@ -295,11 +308,22 @@ namespace GLibpp::Render
             return DrawingState{};
         }
 
-        // jen pri startu; vyjimka projde ven
+        // Jen pri startu; vyjimka projde ven. Na kartu se ceka az po davce
+        // meshu; posledni dokonci textureRegister nebo uploadFinish.
         void meshRegister(Assets::MeshHandle h, const Geometry::MeshData& mesh)
         {
-            auto uploaded = std::make_unique<MeshD3D12>(context.device(), commands, mesh);
+            auto uploaded = std::make_unique<MeshD3D12>(meshMemory, commands, mesh);
             meshes.put(h) = std::move(uploaded);
+            if (meshMemory.waitingBytes() >= kMeshBatchBytes)
+            {
+                submitMeshes();
+            }
+        }
+
+        // jen pri startu; vyjimka projde ven
+        void uploadFinish()
+        {
+            submitMeshes();
         }
 
         // pocet vrcholu se menit nesmi (MeshD3D12::update)
@@ -337,6 +361,7 @@ namespace GLibpp::Render
             {
                 return;
             }
+            submitMeshes();   // jejich neuspech by se jinak ohlasil jako textura
             textures.reserve(h);
             Texture fresh;
             if (texture.dynamic)

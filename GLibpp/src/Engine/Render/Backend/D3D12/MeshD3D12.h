@@ -3,6 +3,7 @@
 #include "CommandQueueD3D12.h"
 #include "D3D12Api.h"
 #include "MeshData.h"
+#include "MeshMemoryD3D12.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -16,15 +17,16 @@
 namespace GLibpp::Render
 {
 
-    // Mesh v pameti karty: jeden buffer, v nem za sebou polohy (float4), indexy,
+    // Mesh v pameti karty: jeden kousek MeshMemoryD3D12, v nem za sebou polohy (float4), indexy,
     // UV (2 floaty na vrchol; mesh bez nich ma nuly) a kdyz je ma, normaly
-    // (3 floaty) a barvy (ARGB). Jeden proto, ze kazdy zabere aspon 64 KB.
-    // Konstruktor data nahraje a pocka na kartu (jen pri startu); hazi, kdyz na
-    // mesh nestaci pamet. Mesh bez trojuhelniku nema co drzet, indexCount je 0.
+    // (3 floaty) a barvy (ARGB).
+    // Konstruktor (jen pri startu) nahrani jen zapise do seznamu prikazu, karta
+    // ho provede s nim; kreslit s meshem jde hned po nem, i v temze seznamu.
+    // Hazi, kdyz na mesh nestaci pamet nebo neni kam zapisovat (ztracena karta).
+    // Mesh bez trojuhelniku nema co drzet, indexCount je 0.
     class MeshD3D12
     {
-        ComPtr<ID3D12Resource> buffer;
-        ComPtr<ID3D12Resource> newPositions, newUvs, newNormals, newColors, newCustom;   // po update misto casti bufferu
+        ComPtr<ID3D12Resource> newPositions, newUvs, newNormals, newColors, newCustom;   // po update misto puvodnich dat
         size_t vertexCount = 0;
 
         static_assert(sizeof(Vec4) == 4 * sizeof(float));   // shader je cte jako float4
@@ -40,7 +42,7 @@ namespace GLibpp::Render
         uint32_t customCount = 0;
         uint32_t indexCount = 0;
 
-        MeshD3D12(ID3D12Device& device, CommandQueueD3D12& commands, const Geometry::MeshData& mesh)
+        MeshD3D12(MeshMemoryD3D12& memory, CommandQueueD3D12& commands, const Geometry::MeshData& mesh)
         {
             if (mesh.indices.empty())
             {
@@ -62,28 +64,16 @@ namespace GLibpp::Render
             const size_t customAt = reserve(bytes, mesh.custom);
 
             const std::string what = "mesh o " + std::to_string(bytes) + " B nejde nahrat";
-            ComPtr<ID3D12Resource> upload;
-            verifyD3D12(createBufferD3D12(device, D3D12_HEAP_TYPE_DEFAULT, bytes, buffer), what);
-            verifyD3D12(createBufferD3D12(device, D3D12_HEAP_TYPE_UPLOAD, bytes, upload), what);
-            void* mapped = nullptr;
-            const D3D12_RANGE nothing{ 0, 0 };
-            verifyD3D12(upload->Map(0, &nothing, &mapped), what);
+            const MeshMemoryD3D12::Piece place = memory.place(commands, bytes, what);
+            void* const mapped = place.data;
             write(mapped, positionsAt, mesh.positions);
             write(mapped, indicesAt, mesh.indices);
             write(mapped, uvsAt, uvData);
             write(mapped, normalsAt, mesh.normals);
             write(mapped, colorsAt, mesh.colors);
             write(mapped, customAt, mesh.custom);
-            upload->Unmap(0, nullptr);
 
-            // buffer si stav (kopie, cteni) meni sam, mezi seznamy prikazu se vraci
-            if (ID3D12GraphicsCommandList* const list = commands.list())
-            {
-                list->CopyBufferRegion(buffer.Get(), 0, upload.Get(), 0, bytes);
-            }
-            verifyD3D12(commands.submitAndWait(), what);
-
-            const D3D12_GPU_VIRTUAL_ADDRESS start = buffer->GetGPUVirtualAddress();
+            const D3D12_GPU_VIRTUAL_ADDRESS start = place.address;
             positions = start + positionsAt;
             indices = start + indicesAt;
             uvs = start + uvsAt;

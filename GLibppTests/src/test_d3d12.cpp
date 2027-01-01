@@ -453,7 +453,11 @@ namespace D3D12Test
                 std::printf("PRESKOCENO: tyto Windows neumi ztratu karty vyvolat (ID3D12Device5)\n");
                 return;
             }
+            Assets::ResourceManager resources;
+            const auto cube = resources.meshRegister(Geometry::MeshFactory::CreateCube(1.0f));
+            backend.meshRegister(cube, resources.meshGet(cube));
             removable->RemoveDevice();
+            check(contains(thrown([&] { backend.uploadFinish(); }), "meshe nejdou nahrat"), "d3d12 ztracena karta: nenahrany mesh je chyba startu");
             logged("");
             bool empty = true;
             for (int i = 0; i < 3; ++i)
@@ -787,6 +791,65 @@ namespace D3D12Test
         check(first > 1 && frame() == first && frame() == first, "d3d12 pamet kresleni: dalsi stejny snimek zadny blok neprida");
     }
 
+    // mista ve spolecnych blocich; ze v nich jsou spravna data, ukaze kresleni
+    void testMeshMemory()
+    {
+        {
+            const Platform::ContextD3D12Warp context;
+            Render::CommandQueueD3D12 commands(context.device());
+            Render::MeshMemoryD3D12 memory(context.device());
+            constexpr size_t kBytes = 1000;
+            std::vector<D3D12_GPU_VIRTUAL_ADDRESS> places;
+            for (int i = 0; i < 1000; ++i)
+            {
+                const auto piece = memory.place(commands, kBytes, "zkouska");
+                std::memset(piece.data, i, kBytes);
+                places.push_back(piece.address);
+            }
+            std::sort(places.begin(), places.end());
+            bool apart = true;
+            for (size_t i = 0; i < places.size(); ++i)
+            {
+                const bool clear = i == 0 || places[i] - places[i - 1] >= kBytes;
+                apart = apart && clear && places[i] % 16 == 0;
+            }
+            check(apart, "d3d12 pamet meshu: kousky se neprekryvaji a jsou zarovnane");
+            check(memory.cardBlockCount() < 10, "d3d12 pamet meshu: tisic malych meshu se vejde do par bloku");
+            check(memory.waitingBytes() == 1000 * kBytes, "d3d12 pamet meshu: vi, kolik ceka v kopiich");
+            check(SUCCEEDED(commands.submitAndWait()), "d3d12 pamet meshu: kopie projdou");
+            memory.submitted();
+            check(memory.waitingBytes() == 0, "d3d12 pamet meshu: po predani nic neceka");
+            const auto large = memory.place(commands, size_t(40) << 20, "zkouska");
+            std::memset(large.data, 1, size_t(40) << 20);
+            const auto after = memory.place(commands, kBytes, "zkouska");
+            check(large.data && after.data && SUCCEEDED(commands.submitAndWait()), "d3d12 pamet meshu: mesh vetsi nez blok dostane svuj");
+            const std::string complaint = takeComplaint(context.device());
+            check(complaint.empty(), "d3d12 ladici vrstva nic nevytkla: pamet meshu " + complaint);
+        }
+
+        // Dva meshe nahrane tymz seznamem, ktery je hned kresli, a treti po
+        // snimku: jeho misto v bloku na karte a v kopiich se uz lisi, jako po
+        // davce pri startu.
+        BackendScenes::SceneStage<Render::BackendD3D12<Warp, Render::FrameOutputD3D12::Memory>> s;
+        const auto pictureOf = [&](auto mesh)
+        {
+            s.draw(mesh, Mtx4::Translation(0.0f, 0.0f, -5.0f), Core::Color(200, 120, 40));
+            const PresentImage image = s.backend.finishFrame(s.color);
+            const auto* const first = image.pixels;
+            std::vector<uint32_t> out(first, first + (first ? size_t(image.width) * image.height : 0));
+            s.backend.clear(s.drawingState);
+            return out;
+        };
+        const auto tiny = s.add(Geometry::MeshFactory::CreateCube(0.5f));
+        const auto large = s.add(Geometry::MeshFactory::CreateCube(2.0f));
+        const auto tinyPicture = pictureOf(tiny);
+        const auto largePicture = pictureOf(large);
+        const auto tinyAgain = s.add(Geometry::MeshFactory::CreateCube(0.5f));
+        check(tinyPicture != largePicture && pictureOf(tinyAgain) == tinyPicture && pictureOf(large) == largePicture,
+              "d3d12 pamet meshu: kazdy mesh ma v obraze sva data, i nahrany po snimku");
+        checkDebugLayer("pamet meshu");
+    }
+
     void testUploadMemory()
     {
         const Platform::ContextD3D12Warp context;
@@ -903,6 +966,7 @@ void GLibppTests::runD3D12Tests()
         D3D12Test::testStreaming();
         D3D12Test::testFrameStats();
         D3D12Test::testUploadMemoryReuse();
+        D3D12Test::testMeshMemory();
         D3D12Test::testQueueRecovers();
         D3D12Test::testFailedFrame();
         D3D12Test::testDeviceLost();

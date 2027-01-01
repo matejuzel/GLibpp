@@ -300,6 +300,7 @@ namespace GLibpp::Render
             resources.materialForEach([&](const Assets::Material& m) { backend.vertexShaderRegister(*m.vertexShader); });
             resources.textureForEach([&](Assets::TextureHandle h, const Assets::TextureData& t) { backend.textureRegister(h, t); });
             resources.textureStreamedForEach([&](Assets::TextureHandle h) { backend.textureReserve(h); });
+            backend.uploadFinish();
 
             // nejvetsi davka ze statickych sad (DrawList::drawStatic) - at se za behu nealokuje
             try
