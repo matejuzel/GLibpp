@@ -31,6 +31,7 @@ Dokumentace se píše zároveň s kódem jako ručně psané HTML stránky (rozh
 
 | Datum | Dokument | Stav |
 |---|---|---|
+| 2027-01-01 | [Subsystém úloh a přidělování jader](analyzy/2027-01-01-ulohy-a-jadra.md) | návrh Engine-44, schválený 2027-01-01 |
 | 2026-12-14 | [Engine-1: jakých závislostí na zařízení jsme se zbavili](analyzy/2026-12-14-engine-1-zavislosti.html) | **aktuální** – schéma před a po (HTML, otevři v prohlížeči); kapacita draw listu varianta B |
 | 2026-12-31 | [Revize API enginu z pohledu klienta](analyzy/2026-12-31-revize-api.md) | **aktuální** – původní znění; úkoly Engine-34 až 43 a Funkce-91 až 93 |
 | 2026-12-31 | [Revize konzole a jejích příkazů](analyzy/2026-12-31-revize-konzole.md) | **aktuální** – původní znění; úkol Funkce-90 |
