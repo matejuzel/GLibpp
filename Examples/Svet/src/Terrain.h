@@ -33,10 +33,12 @@
 // se driv ztraci za obzorem.
 //
 // "surveyed" je namereny povrch nejpresnejsi site (Funkce-106, jen Direct3D 12): slozka s
-// mapou <kus>.png pro kazdy kus, ktery ji ma (tools/tatry/zmereny.py), rozsah vysek v ni, do
-// kolika metru od kamery se kresli a jak jemne (Render::Displacement):
-//   "surveyed": { "folder": "zmereny", "depth": 13.9, "range": 1500, "detail": 0.5 }
-// Kus s ni se kresli podle ni, ostatni s "displacement"; prepina se to za behu.
+// mapou <kus>.png pro kazdy kus, ktery ji ma (tools/tatry/zmereny.py), do kolika metru od
+// kamery se kresli a jak jemne (Render::Displacement):
+//   "surveyed": { "folder": "zmereny", "range": 1500, "detail": 0.5 }
+// Rozsah vysek ma kazdy kus svuj, v <slozka>/zmereny.txt; "depth" je nahradi jednim
+// spolecnym. Mapy se nahravaji za letu, nez dorazi, ma kus povrch site. Kus s mapou se
+// kresli podle ni, ostatni s "displacement"; prepina se to za behu.
 //
 // Cast "surroundings" ma stejna pole a popisuje sirsi okoli z vetsich a hrubsich kusu
 // (Funkce-108, tools/tatry/okruh.py); smi to byt i seznam nejvys dvou takovych prstencu,
@@ -56,6 +58,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -69,9 +72,13 @@
 #include "Log.h"
 #include "Material.h"
 #include "MeshInstance.h"
+#include "MeshSplit.h"
+#include "ModelImporter.h"
 #include "Mtx4.h"
 #include "ResourceManager.h"
 #include "SceneReader.h"
+#include "TaskSystem.h"
+#include "TerrainDetails.h"
 #include "TextureStreaming.h"
 #include "Utf8Path.h"
 #include "Vec4.h"
@@ -139,7 +146,8 @@ namespace Terrain
         Vec4 position;
         Vec4 forward;           // jednotkovy
         float zoom = 1.0f;      // kolikrat blize vidi: 1 = obvykly uhel a sirsi, mensi = priblizeni
-        float halfAngle = 0.0f; // rad, kuzel kolem celeho obrazu
+        float cosHalfAngle = 1.0f;   // kuzel kolem celeho obrazu
+        float sinHalfAngle = 0.0f;
 
         static constexpr float kUsualFov = 60.0f;       // stupne
         static constexpr float kWidestAspect = 2.4f;    // sirka ku vysce, radsi vic nez okno
@@ -149,12 +157,31 @@ namespace Terrain
         {
             const float halfHeight = std::tan(GLibpp::Math::deg2rad(fov) * 0.5f);
             const float usualHeight = std::tan(GLibpp::Math::deg2rad(kUsualFov) * 0.5f);
+            const float halfAngle = std::atan(halfHeight * std::sqrt(1.0f + kWidestAspect * kWidestAspect));
             return Sight{
                 .position = position,
                 .forward = forward,
                 .zoom = std::min(1.0f, halfHeight / usualHeight),
-                .halfAngle = std::atan(halfHeight * std::sqrt(1.0f + kWidestAspect * kWidestAspect)),
+                .cosHalfAngle = std::cos(halfAngle),
+                .sinHalfAngle = std::sin(halfAngle),
             };
+        }
+
+        // Jak daleko se kvadr zda v obraze; bez priblizeni je to skutecna vzdalenost.
+        float distanceTo(const Vec4& low, const Vec4& high) const
+        {
+            constexpr float kStepBack = 500.0f;   // m, aby ustoupil i kvadr primo pod kamerou
+            const float dx = std::max({ low.x - position.x, 0.0f, position.x - high.x });
+            const float dy = std::max({ low.y - position.y, 0.0f, position.y - high.y });
+            const float dz = std::max({ low.z - position.z, 0.0f, position.z - high.z });
+            const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+            if (zoom >= 1.0f)
+            {
+                return distance;
+            }
+            const Vec4 center = (low + high) * 0.5f;
+            const float radius = (high - low).length() * 0.5f;
+            return meets(center, radius) ? distance * zoom : (distance + kStepBack) / zoom - kStepBack;
         }
 
         // zda kuzel zasahne kouli; kdyz je kamera uvnitr, vzdy
@@ -166,8 +193,10 @@ namespace Terrain
             {
                 return true;
             }
-            const float cosine = std::clamp(Vec4::dot(toCenter, forward) / distance, -1.0f, 1.0f);
-            return std::acos(cosine) < halfAngle + std::asin(radius / distance);
+            // uhel ke stredu < halfAngle + asin(radius / distance), bez goniometrie: vola se pro tisice kusu
+            const float sine = radius / distance;
+            const float cosine = std::sqrt(1.0f - sine * sine);
+            return Vec4::dot(toCenter, forward) > distance * (cosHalfAngle * cosine - sinHalfAngle * sine);
         }
     };
 
@@ -261,11 +290,19 @@ namespace Terrain
     {
     public:
 
-        // Neuplny popis nebo chybejici soubor = std::runtime_error.
-        void load(const Core::JsonValue& section, Host::SetupContext& context)
+        // Neuplny popis nebo chybejici soubor = std::runtime_error. S details (musi teren
+        // prezit) se blizsi site rozrezou, aby je dlazdice mohly nahradit (drawPieces).
+        void load(const Core::JsonValue& section, Host::SetupContext& context, TerrainDetails::Tiles* details = nullptr)
         {
             readDescription(section);
+            m_split = details && !details->empty() && m_levels.size() > 1;
+            if (m_split && (m_shadowLevel || !m_reliefMap.empty()))
+            {
+                // blizsi site jsou rozrezane, stin ani relief nemaji celou sit, ze ktere by vysly
+                throw section.error("okoli s podrobnymi dlazdicemi nemuze vrhat stin ani mit relief");
+            }
             prepareFiles(context);
+            prepareSurvey(context);
             if (!m_heightsFile.empty())
             {
                 m_heights = HeightGrid::read(context.assets.path(m_heightsFile));
@@ -278,6 +315,10 @@ namespace Terrain
             {
                 m_blocks.push_back(loadBlock(context, name, relief));
             }
+            if (m_split)
+            {
+                splitBlocks(context, *details);
+            }
             Core::Log::info("Svet: teren %zu kusu v %zu urovnich", m_blocks.size(), m_levels.size());
         }
 
@@ -289,7 +330,7 @@ namespace Terrain
         // nejvic prikazu, ktere prida setCasterCurvature a draw
         size_t drawListCapacity() const
         {
-            return m_blocks.size() + 4;   // parametry shaderu zeme a stinici zeme, dvakrat nastaveni reliefu
+            return std::max(m_blocks.size(), m_mostPieces) + 4;   // parametry shaderu zeme a stinici zeme, dvakrat nastaveni reliefu
         }
 
         bool hasSurveyed() const
@@ -456,8 +497,42 @@ namespace Terrain
         {
             for (size_t quality = 0; quality < m_streamed.size(); ++quality)
             {
-                streamQuality(quality, sight, textures);
+                streamQuality(m_streamed[quality], textures,
+                    [this, quality](uint32_t block) { return m_blocks[block].slots[quality]; },
+                    [this, quality](uint32_t block) -> const std::string& { return m_blocks[block].files[quality]; },
+                    [this, &sight](uint32_t block) { return m_blocks[block].distanceIn(sight); });
             }
+        }
+
+        // Mapy namereneho povrchu kolem kamery, o kus dal, nez kam se kresli. Priblizeni nic
+        // nemeni: povrch se posouva podle skutecne vzdalenosti.
+        void streamSurvey(const View& view, const Vec4& camera, Render::TextureStreaming& textures) const
+        {
+            if (!hasSurveyed())
+            {
+                return;
+            }
+            constexpr float kAhead = 500.0f;      // m
+            constexpr float kBehind = 1000.0f;    // m
+            constexpr uint32_t kMost = 24;        // kusu, po 27 MB
+            const bool wanted = view.relief == Relief::Combined || view.relief == Relief::Measured;
+            const StreamedTexture limits{
+                .suffix = {},
+                .load = wanted ? view.surveyedRange + kAhead : 0.0f,
+                .release = wanted ? view.surveyedRange + kBehind : 0.0f,
+                .most = kMost,
+            };
+            streamQuality(limits, textures,
+                [this](uint32_t block) { return m_blocks[block].surveySlot; },
+                [this](uint32_t block) -> const std::string& { return m_blocks[block].surveyFile; },
+                [this, &camera](uint32_t block) { return m_blocks[block].distanceTo(camera); });
+        }
+
+        // Kresli se pod dlazdici sit, kterou jde vynechat?
+        bool canReplace(const View& view, uint32_t tile) const
+        {
+            return tile < m_ownerOfTile.size() && m_ownerOfTile[tile] != kNoBlock
+                && view.level[m_ownerOfTile[tile]] + 1u < m_levels.size();
         }
 
         // ---- kresleni ----
@@ -485,7 +560,8 @@ namespace Terrain
 
         // Nastavi parametry sveho vertex shaderu: kdo kresli po terenu jinym shaderem s
         // parametry, musi je nastavit znovu (DrawList::setVertexParams).
-        void draw(Render::DrawList& out, const View& view, const Vec4& camera, const Render::Displacement& displacement) const
+        void draw(Render::DrawList& out, const View& view, const Vec4& camera, const Render::Displacement& displacement,
+                  const TerrainDetails::View* details = nullptr) const
         {
             if (m_blocks.empty())
             {
@@ -497,6 +573,11 @@ namespace Terrain
             {
                 const Block& block = m_blocks[i];
                 const size_t level = view.level[i];
+                if (m_split && level + 1 < m_levels.size())
+                {
+                    drawPieces(out, block, level, details);
+                    continue;
+                }
                 if (drawsSurveyed(block, view, level, camera))
                 {
                     anySurveyed = true;
@@ -529,6 +610,7 @@ namespace Terrain
     private:
 
         static constexpr float kLeaveFactor = 1.4f;
+        static constexpr uint32_t kNoBlock = 0xFFFFFFFFu;
 
         struct Level
         {
@@ -710,14 +792,24 @@ namespace Terrain
             }
         };
 
+        // kousek site kusu v rozmeru podrobne dlazdice
+        struct Piece
+        {
+            uint32_t tile = TerrainDetails::kNoTile;
+            std::array<Assets::MeshInstance, kMaxLevels> levels;   // posledni uroven se nereze
+        };
+
         struct Block
         {
             Shape shape;
+            std::vector<Piece> pieces;
             std::array<Assets::MeshInstance, kMaxLevels> levels;
             Assets::MeshInstance relief;      // nejpresnejsi sit s posunutym povrchem
             bool hasRelief = false;
             Assets::MeshInstance surveyed;    // a s povrchem podle namerene mapy
             bool hasSurveyed = false;
+            Assets::TextureHandle surveySlot = Assets::TEXTURE_HANDLE_INVALID;   // misto pro tu mapu
+            std::string surveyFile;
             std::vector<Assets::TextureHandle> slots;   // mista podle m_streamed; INVALID = kus ji nema
             std::vector<std::string> files;             // a jejich soubory
 
@@ -752,17 +844,7 @@ namespace Terrain
             // Jak daleko se kus zda v obraze; bez priblizeni je to skutecna vzdalenost.
             float distanceIn(const Sight& sight) const
             {
-                constexpr float kStepBack = 500.0f;   // m, aby ustoupil i kus primo pod kamerou
-                const float distance = distanceTo(sight.position);
-                if (sight.zoom >= 1.0f)
-                {
-                    return distance;
-                }
-                const Vec4 center = (boundsMin + boundsMax) * 0.5f;
-                const float radius = (boundsMax - boundsMin).length() * 0.5f;
-                return sight.meets(center, radius)
-                    ? distance * sight.zoom
-                    : (distance + kStepBack) / sight.zoom - kStepBack;
+                return sight.distanceTo(boundsMin, boundsMax);
             }
         };
 
@@ -802,7 +884,7 @@ namespace Terrain
             {
                 Assets::warnUnknownMembers(surveyed, "surveyed", { "folder", "depth", "range", "detail" });
                 m_surveyedFolder = surveyed.required("folder").text();
-                m_surveyedDepth = surveyed.required("depth").real();
+                m_surveyedDepth = realOr(surveyed, "depth", 0.0f);
                 m_start.surveyedRange = surveyed.required("range").realIn(1.0f, kLongestRelief);
                 m_start.surveyedDetail = surveyed.required("detail").realIn(kFinestRelief, kCoarsestRelief);
             }
@@ -915,17 +997,55 @@ namespace Terrain
             std::vector<std::string> images;
             for (const std::string& name : m_names)
             {
-                for (size_t level = 0; level < m_levels.size(); ++level)
+                for (size_t level = m_split ? m_levels.size() - 1 : 0; level < m_levels.size(); ++level)
                 {
                     meshes.push_back(meshFile(context.assets, level, name));
                 }
                 images.push_back(textureFile(name, m_baseSuffix));
-                if (hasSurvey(context.assets, name))
-                {
-                    images.push_back(surveyFile(name));
-                }
             }
             context.assets.prepare(meshes, images, context.tasks);
+        }
+
+        // Rozsahy vysek kusu a textura, ktera povrch nemeni, pro misto bez nahrane mapy.
+        void prepareSurvey(Host::SetupContext& context)
+        {
+            if (!hasSurveyed())
+            {
+                return;
+            }
+            constexpr uint32_t kUnchanged = 0x80808080u;   // vyska uprostred, normala site
+            m_unchangedSurface = context.resources.textureRegister({ .width = 1, .height = 1, .pixels = { kUnchanged } });
+            if (m_surveyedDepth > 0.0f)
+            {
+                return;
+            }
+            const std::string path = context.assets.path(m_surveyedFolder + "/zmereny.txt");
+            std::ifstream file(Core::pathFromUtf8(path));
+            std::string name;
+            float depth = 0.0f;
+            while (file >> name >> depth)
+            {
+                m_surveyedDepths[name] = depth;
+            }
+            const bool known = std::any_of(m_names.begin(), m_names.end(), [this](const std::string& block)
+            {
+                return m_surveyedDepths.contains(block);
+            });
+            if (!known)   // i soubor od starsiho nastroje, ktery mel jeden spolecny rozsah
+            {
+                throw std::runtime_error("Svet: v " + path + " neni rozsah vysek zadneho kusu terenu");
+            }
+        }
+
+        // 0 = kus namereny povrch nema
+        float surveyedDepthOf(const std::string& block) const
+        {
+            if (m_surveyedDepth > 0.0f)
+            {
+                return m_surveyedDepth;
+            }
+            const auto found = m_surveyedDepths.find(block);
+            return found == m_surveyedDepths.end() ? 0.0f : found->second;
         }
 
         // Vsechny urovne kusu maji stejne UV, takze i spolecny material.
@@ -942,7 +1062,7 @@ namespace Terrain
             const Assets::MaterialHandle material = context.resources.materialRegister(plain);
             // relief se opakuje v souradnicich site: sousedni kusy navazi jen se stredy o cele dlazdice
             const float centerGrid = m_reliefMap.empty() ? 1.0f : m_reliefTile;
-            for (size_t level = 0; level < m_levels.size(); ++level)
+            for (size_t level = m_split ? m_levels.size() - 1 : 0; level < m_levels.size(); ++level)
             {
                 const auto [mesh, center] = context.assets.centeredMesh(meshFile(context.assets, level, name), centerGrid);
                 block.extendBounds(context.resources.meshBounds(mesh), center);
@@ -967,33 +1087,120 @@ namespace Terrain
                 block.relief.material = context.resources.materialRegister(displaced);
                 block.hasRelief = true;
             }
-            if (hasSurvey(context.assets, name))
+            const float surveyedDepth = surveyedDepthOf(name);
+            if (!m_split && surveyedDepth > 0.0f && hasSurvey(context.assets, name))
             {
                 // krajni body mapy lezi presne na krajnich vrcholech site, obdelnik presahuje o pul bodu (1 m)
                 const Geometry::MeshBounds& bounds = context.resources.meshBounds(block.levels[0].mesh);
-                const Assets::TextureHandle map = context.assets.texture(surveyFile(name));
-                const Assets::TextureData& points = context.resources.textureGet(map);
-                const float columns = bounds.max.x - bounds.min.x + 1.0f;
-                const float rows = bounds.max.z - bounds.min.z + 1.0f;
-                if (std::fabs(columns - float(points.width)) > 0.01f || std::fabs(rows - float(points.height)) > 0.01f)
-                {
-                    Core::Log::warning("Teren: namereny povrch '%s' ma %u x %u bodu, kus site je na %.1f x %.1f - bude posunuty",
-                                       name.c_str(), points.width, points.height, columns, rows);
-                }
+                block.surveySlot = context.resources.textureRegisterStreamed(m_unchangedSurface);
+                block.surveyFile = context.assets.path(surveyFile(name));
                 Assets::Material measured = block.hasRelief ? context.resources.materialGet(block.relief.material) : plain;
                 measured.measured = {
-                    .map = map,
-                    .heightRange = m_surveyedDepth,
+                    .map = block.surveySlot,
+                    .heightRange = surveyedDepth,
                     .x = bounds.min.x - 0.5f,
                     .z = bounds.min.z - 0.5f,
-                    .width = columns,
-                    .depth = rows,
+                    .width = bounds.max.x - bounds.min.x + 1.0f,
+                    .depth = bounds.max.z - bounds.min.z + 1.0f,
                 };
                 block.surveyed = block.levels[0];
                 block.surveyed.material = context.resources.materialRegister(measured);
                 block.hasSurveyed = true;
             }
             return block;
+        }
+
+        // Blizsi urovne po kouscich v mrizce dlazdic. Cte a reze se na vice vlaknech, registruje se tady.
+        void splitBlocks(Host::SetupContext& context, TerrainDetails::Tiles& details)
+        {
+            struct Cut
+            {
+                Vec4 center;
+                std::vector<Geometry::MeshData> pieces;
+            };
+            const size_t cutLevels = m_levels.size() - 1;
+            std::vector<Cut> cuts(m_blocks.size() * cutLevels);
+            std::vector<MeshSplit::Grid> grids(m_blocks.size());
+            std::vector<std::string> files;
+            for (size_t i = 0; i < m_blocks.size(); ++i)
+            {
+                // kusy i dlazdice lezi na stejne mrizce, sukne a pul bodu navic se zaokrouhli
+                const Block& block = m_blocks[i];
+                grids[i] = MeshSplit::Grid{
+                    .left = block.boundsMin.x,
+                    .top = block.boundsMin.z,
+                    .width = details.tileWidth(),
+                    .depth = details.tileDepth(),
+                    .columns = std::max(1, int(std::lround((block.boundsMax.x - block.boundsMin.x) / details.tileWidth()))),
+                    .rows = std::max(1, int(std::lround((block.boundsMax.z - block.boundsMin.z) / details.tileDepth()))),
+                };
+                details.alignToTiles(grids[i].left, grids[i].top);
+                for (size_t level = 0; level < cutLevels; ++level)
+                {
+                    files.push_back(context.assets.path(meshFile(context.assets, level, m_names[i])));
+                }
+            }
+            const Assets::ModelImporter importer;
+            context.tasks.parallelFor(cuts.size(), 1, [&](size_t first, size_t end)
+            {
+                for (size_t i = first; i < end; ++i)
+                {
+                    Geometry::MeshData mesh = importer.load(files[i]).mesh;
+                    cuts[i].center = mesh.recenter();
+                    MeshSplit::Grid grid = grids[i / cutLevels];
+                    grid.left -= cuts[i].center.x;
+                    grid.top -= cuts[i].center.z;
+                    cuts[i].pieces = MeshSplit::Splitter::split(mesh, grid);
+                }
+            });
+            m_ownerOfTile.assign(details.count(), kNoBlock);
+            m_mostPieces = 0;
+            for (size_t i = 0; i < m_blocks.size(); ++i)
+            {
+                Block& block = m_blocks[i];
+                block.pieces.resize(size_t(grids[i].columns) * grids[i].rows);
+                m_mostPieces += block.pieces.size();
+                for (size_t k = 0; k < block.pieces.size(); ++k)
+                {
+                    Piece& piece = block.pieces[k];
+                    const float left = grids[i].left + float(k % grids[i].columns) * grids[i].width;
+                    const float top = grids[i].top + float(k / grids[i].columns) * grids[i].depth;
+                    piece.tile = details.tileAt(left, top);
+                    float low = std::numeric_limits<float>::max();
+                    float high = std::numeric_limits<float>::lowest();
+                    for (size_t level = 0; level < cutLevels; ++level)
+                    {
+                        Cut& cut = cuts[i * cutLevels + level];
+                        const Geometry::MeshBounds bounds = Geometry::computeBounds(cut.pieces[k].positions);
+                        block.extendBounds(bounds, cut.center);
+                        if (bounds.bounded)
+                        {
+                            low = std::min(low, cut.center.y + bounds.min.y);
+                            high = std::max(high, cut.center.y + bounds.max.y);
+                        }
+                        piece.levels[level] = block.levels[cutLevels];
+                        piece.levels[level].mesh = context.resources.meshRegister(std::move(cut.pieces[k]));
+                        piece.levels[level].localTransform = Mtx4::Translation(cut.center.x, cut.center.y, cut.center.z);
+                    }
+                    if (piece.tile != TerrainDetails::kNoTile && low <= high)
+                    {
+                        details.setHeights(piece.tile, low, high);
+                        m_ownerOfTile[piece.tile] = uint32_t(i);
+                    }
+                }
+            }
+        }
+
+        static void drawPieces(Render::DrawList& out, const Block& block, size_t level, const TerrainDetails::View* details)
+        {
+            for (const Piece& piece : block.pieces)
+            {
+                const bool replaced = details && piece.tile != TerrainDetails::kNoTile && details->shown[piece.tile] != 0;
+                if (!replaced)
+                {
+                    out.drawMesh(Mtx4::Identity(), piece.levels[level]);
+                }
+            }
         }
 
         // Zakladni textura je vzdy v backendu. Kvalitnejsi jsou jen mista, kazde s
@@ -1030,7 +1237,10 @@ namespace Terrain
 
         // Nejvyse "most" kusu, prednost maji nejblizsi. Kdyz jsou mista plna a ceka kus
         // vyrazne blizsi, uvolni se v jednom kroku jedno, to nejvzdalenejsi.
-        void streamQuality(size_t quality, const Sight& sight, Render::TextureStreaming& textures) const
+        // slotOf, fileOf a distanceOf = misto, soubor a vzdalenost kusu podle poradi.
+        template<typename SlotOf, typename FileOf, typename DistanceOf>
+        void streamQuality(const StreamedTexture& limits, Render::TextureStreaming& textures,
+                           const SlotOf& slotOf, const FileOf& fileOf, const DistanceOf& distanceOf) const
         {
             constexpr float kWorthSwapping = 0.7f;
             struct Waiting
@@ -1038,7 +1248,6 @@ namespace Terrain
                 float distance;
                 uint32_t block;
             };
-            const StreamedTexture& limits = m_streamed[quality];
             std::array<Waiting, kMaxBlocks> waiting;
             size_t waitingCount = 0;
             uint32_t active = 0;   // kolik kusu o ni uz zada
@@ -1046,12 +1255,12 @@ namespace Terrain
             Assets::TextureHandle farthestSlot = Assets::TEXTURE_HANDLE_INVALID;
             for (size_t i = 0; i < m_blocks.size(); ++i)
             {
-                const Assets::TextureHandle slot = m_blocks[i].slots[quality];
+                const Assets::TextureHandle slot = slotOf(uint32_t(i));
                 if (slot == Assets::TEXTURE_HANDLE_INVALID)
                 {
                     continue;
                 }
-                const float distance = m_blocks[i].distanceIn(sight);
+                const float distance = distanceOf(uint32_t(i));
                 if (!textures.isLoadRequested(slot))
                 {
                     if (distance < limits.load)
@@ -1080,8 +1289,7 @@ namespace Terrain
             auto next = waiting.begin();
             for (; next != end && active < limits.most; ++next)
             {
-                const Block& block = m_blocks[next->block];
-                if (textures.load(block.slots[quality], block.files[quality]))
+                if (textures.load(slotOf(next->block), fileOf(next->block)))
                 {
                     ++active;
                 }
@@ -1104,10 +1312,16 @@ namespace Terrain
         float m_reliefDepth = 0.0f;                // m
         float m_reliefTile = 1.0f;                 // m
         std::string m_surveyedFolder;              // prazdna = bez namereneho povrchu
-        float m_surveyedDepth = 0.0f;              // m
+        float m_surveyedDepth = 0.0f;              // m, spolecny rozsah; 0 = kazdy kus ma svuj
+        std::unordered_map<std::string, float> m_surveyedDepths;
+        Assets::TextureHandle m_unchangedSurface = Assets::TEXTURE_HANDLE_INVALID;
         std::string m_heightsFile;
         float m_clearance = 15.0f;                 // m
         View m_start;
+
+        bool m_split = false;
+        size_t m_mostPieces = 0;
+        std::vector<uint32_t> m_ownerOfTile;       // ktery kus ma kousek pod dlazdici
 
         std::vector<Block> m_blocks;
         HeightGrid m_heights;

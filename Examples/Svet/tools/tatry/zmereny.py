@@ -2,13 +2,14 @@
 po 1 m, ktera rika, o kolik se zjednodusena sit lisi od vyskoveho modelu a jak je
 povrch naklonen. Karta podle ni povrch posune (Material::measured).
 
-  python zmereny.py <vyskovy model .vrt> <slozka site> <nova slozka> <kus>...
+  python zmereny.py <vyskovy model .vrt> <slozka site> <nova slozka> [<kus>...]   (bez jmen vsechny)
   python zmereny.py E:/terrainviews-data/derived/dem/tatry_1m/tatry_1m.vrt
       E:/terrainviews-data/export/glibpp_tatry/lod_detail_r1_e025_f8_m1_skala
-      E:/terrainviews-data/export/glibpp_tatry/zmereny_lomnicky_1m kus_14_09
+      E:/terrainviews-data/export/glibpp_tatry/zmereny_tatry_1m
 
 Vystup: <kus>.png (RGB normala v osach sceny, alfa rozdil vysek, 0.5 = bez rozdilu) a
-zmereny.txt s celkovym rozsahem rozdilu v metrech ("depth"), spolecnym pro vsechny kusy.
+zmereny.txt: na radku jmeno kusu a jeho celkovy rozsah rozdilu v metrech. Rozsah ma kazdy
+kus svuj, aby jedno hluboke misto nezhrublo krok vysky vsude (8 bitu na cely rozsah).
 Zdroje jen cte. Potrebuje Python terrainviews (rasterio, numpy, Pillow).
 """
 import sys
@@ -19,7 +20,7 @@ import numpy as np
 import rasterio
 from PIL import Image
 
-WORKERS = 5
+WORKERS = 6
 BATCH = 200_000     # trojuhelniku naraz
 MARGIN = 1          # bodu modelu navic, at ma i kraj kusu sklon z obou stran
 
@@ -89,28 +90,38 @@ def survey(job):
     return up.astype(np.float32), difference.astype(np.float32), int(unknown.sum())
 
 
+def write(job):
+    """Mapa jednoho kusu na disk; vrati radek pro zmereny.txt a co se zjistilo."""
+    name, target = job[1].stem, job[3]
+    up, difference, unknown = survey(job[:3])
+    size = np.abs(difference)
+    depth = max(float(np.ceil(size.max() * 20.0) / 10.0), 0.1)
+    color = np.round(up * 127.0 + 128.0)
+    alpha = np.round((difference / depth + 0.5) * 255.0)
+    Image.fromarray(np.dstack([color, alpha]).astype(np.uint8), "RGBA").save(target, compress_level=3)
+    return f"{name} {depth:.1f}", (f"{name}: rozdil median {np.median(size):.2f} m, 95 % {np.percentile(size, 95):.2f} m, "
+                                   f"nejvic {size.max():.2f} m, bez dat {unknown} bodu")
+
+
 def main():
-    if len(sys.argv) < 5:
+    if len(sys.argv) < 4:
         sys.exit(__doc__)
     dem, meshes, out = (Path(text) for text in sys.argv[1:4])
-    names = sys.argv[4:]
+    names = sys.argv[4:] or sorted(path.stem for path in meshes.glob("kus_*.glmesh"))
     if out.exists():
         sys.exit(f"{out} uz existuje - nic se neprepisuje")
     center = next((float(w[1]), float(w[2])) for w in map(str.split, open(meshes / "scena.txt", encoding="utf-8"))
                   if w[:1] == ["center"])
+    unfinished = out.with_name(out.name + "_rozdelane")    # at po chybe nezustane neuplna slozka pod pravym jmenem
+    unfinished.mkdir(parents=True, exist_ok=True)
+    jobs = [(dem, meshes / f"{name}.glmesh", center, unfinished / f"{name}.png") for name in names]
+    lines = []
     with ProcessPoolExecutor(WORKERS) as pool:
-        surveyed = list(pool.map(survey, [(dem, meshes / f"{name}.glmesh", center) for name in names]))
-    depth = float(np.ceil(max(np.abs(s[1]).max() for s in surveyed) * 20.0) / 10.0)
-    out.mkdir(parents=True)
-    for name, (up, difference, unknown) in zip(names, surveyed):
-        color = np.round(up * 127.0 + 128.0)
-        alpha = np.round((difference / depth + 0.5) * 255.0)
-        Image.fromarray(np.dstack([color, alpha]).astype(np.uint8), "RGBA").save(out / f"{name}.png", compress_level=3)
-        size = np.abs(difference)
-        print(f"{name}: rozdil median {np.median(size):.2f} m, 95 % {np.percentile(size, 95):.2f} m, "
-              f"nejvic {size.max():.2f} m, bez dat {unknown} bodu")
-    (out / "zmereny.txt").write_text(f"depth {depth}\n", encoding="ascii")
-    print(f"rozsah {depth} m, krok vysky {depth / 255.0 * 100.0:.1f} cm")
+        for line, text in pool.map(write, jobs):
+            lines.append(line)
+            print(text, flush=True)
+    (unfinished / "zmereny.txt").write_text("\n".join(lines) + "\n", encoding="ascii")
+    unfinished.rename(out)
 
 
 if __name__ == "__main__":

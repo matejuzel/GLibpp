@@ -94,9 +94,7 @@ def main():
     if options.detail and os.path.exists(os.path.join(options.detail, 'skala.png')):
         terrain['displacement'] = {'map': relative(options.detail) + '/skala.png', 'depth': 1.2, 'tile': 40}
     if options.zmereny:
-        with open(os.path.join(options.zmereny, 'zmereny.txt'), encoding='ascii') as f:
-            depth = float(f.read().split()[1])
-        terrain['surveyed'] = {'folder': relative(options.zmereny), 'depth': depth, 'range': 1500, 'detail': 0.5}
+        terrain['surveyed'] = {'folder': relative(options.zmereny), 'range': 1500, 'detail': 0.5}
     heights = os.path.join(options.blizko, 'vysky.txt')
     top_height = 2700.0
     if os.path.exists(heights):

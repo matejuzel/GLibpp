@@ -289,6 +289,7 @@ namespace
         float heatStrength = 1.0f;      // vlneni vzduchu nad plameny, 0 = bez
         double day = 0.4;         // cas sveta ve dnech, zlomek = denni doba (0 pulnoc); se skutecnym sluncem od zacatku roku
         double daySkip = 0.0;     // kolik dne jeste rychle pretocit (klavesa T)
+        TerrainDetails::View details;   // ktere podrobne dlazdice se kresli
         Terrain::View terrain;    // volba siti a nastaveni rozlehleho terenu
         std::array<Terrain::View, Terrain::kMaxRings> surroundings;   // totez pro prstence okoli; Zemi prebiraji z terrain
         Daylight::Fog fog = Daylight::Fog::Distance;   // jen svet se skutecnym sluncem
@@ -385,6 +386,7 @@ namespace
 
         // nastavi setup, pak se nemeni (cte je i render vlakno)
         Assets::StaticSetHandle pieces = Assets::STATIC_SET_HANDLE_INVALID;   // zapecene kusy sveta
+        TerrainDetails::Tiles details;            // podrobny teren kolem kamery misto prstencu okoli
         Terrain::Ground terrain;                  // rozlehly teren; prazdny = scena ho nema
         std::array<Terrain::Ground, Terrain::kMaxRings> surroundings;   // prstence jeho okoli od blizsiho; prazdny = scena ho nema
         Assets::StaticSetHandle sunCasters = Assets::STATIC_SET_HANDLE_INVALID;   // co vrha stin slunce a mesice
@@ -441,7 +443,7 @@ namespace
             const size_t heatColumns = lampCount(state) + 1;
             return 17 + Weather::Sky::kCommands + Particles::System::kCommands + Render::PointLights::kMax + 1 + kHandParts + heatColumns
                 + placedParts + WorldCursorLook::kCommands + InfoPanel::Look::kCommands + terrain.drawListCapacity()
-                + surroundings[0].drawListCapacity() + surroundings[1].drawListCapacity();
+                + details.drawListCapacity() + surroundings[0].drawListCapacity() + surroundings[1].drawListCapacity();
         }
 
         void setup(Host::SetupContext& context, ViewerState& initial)
@@ -461,7 +463,7 @@ namespace
             scene = Assets::readScene(Core::pathFromUtf8(context.assets.path(sceneFile)));
             Assets::warnUnknownSections(scene,
                 { SceneWorld::kHandSection, Weather::kWeatherSection, Weather::kZonesSection, Weather::kStarsSection, Weather::kMoonSection, Particles::kParticlesSection,
-                  SolidWorld::kCollisionSection, Terrain::kTerrainSection, Terrain::kSurroundingsSection, Daylight::kDaylightSection, SceneView::kSection },
+                  SolidWorld::kCollisionSection, Terrain::kTerrainSection, Terrain::kSurroundingsSection, TerrainDetails::kSection, Daylight::kDaylightSection, SceneView::kSection },
                 { Particles::kEmitterComponent });
             SceneWorld::World world = SceneWorld::Builder(context.assets, context.resources, context.tasks, kHandParts).build(scene);
             if (start.torch && world.hand.empty())
@@ -477,6 +479,10 @@ namespace
                 if (terrain.empty())
                 {
                     throw around->value.error("surroundings je okoli terenu, scena potrebuje i cast terrain");
+                }
+                if (const Assets::SceneSection* const precise = scene.section(TerrainDetails::kSection))
+                {
+                    details.load(precise->value, context);
                 }
                 loadSurroundings(around->value, context);
             }
@@ -566,7 +572,7 @@ namespace
         {
             if (!section.isArray())
             {
-                surroundings[0].load(section, context);
+                surroundings[0].load(section, context, &details);
                 return;
             }
             size_t count = 0;
@@ -576,7 +582,7 @@ namespace
                 {
                     throw ring.error("prstencu okoli smi byt nejvys " + std::to_string(surroundings.size()));
                 }
-                surroundings[count++].load(ring, context);
+                surroundings[count++].load(ring, context, &details);
             }
         }
 
@@ -773,12 +779,22 @@ namespace
             const Terrain::Sight sight = sightOf(state);
             terrain.selectLevels(state.terrain, sight);
             terrain.streamTextures(sight, step.textures);
+            terrain.streamSurvey(state.terrain, sight.position, step.textures);
             for (size_t ring = 0; ring < surroundings.size(); ++ring)
             {
                 state.surroundings[ring].setEarthAs(state.terrain);
                 surroundings[ring].selectLevels(state.surroundings[ring], sight);
                 surroundings[ring].streamTextures(sight, step.textures);
             }
+            details.update(state.details, step.meshes, step.textures,
+                [&sight](const Vec4& low, const Vec4& high)
+                {
+                    return sight.distanceTo(low, high);
+                },
+                [this, &state](uint32_t tile)
+                {
+                    return surroundings[0].canReplace(state.surroundings[0], tile) || surroundings[1].canReplace(state.surroundings[1], tile);
+                });
             state.panel.update(step.dt);
             if (state.cursor.shown || state.panel.visible())
             {
@@ -2234,8 +2250,9 @@ namespace
             terrain.draw(out, state.terrain, state.view.position.rounded(), state.displacement);
             for (size_t ring = 0; ring < surroundings.size(); ++ring)
             {
-                surroundings[ring].draw(out, state.surroundings[ring], state.view.position.rounded(), state.displacement);
+                surroundings[ring].draw(out, state.surroundings[ring], state.view.position.rounded(), state.displacement, &state.details);
             }
+            details.draw(out, state.details, terrain.bendOf(state.terrain));
             out.setVertexParams<VertexWind>(windOf(state, wind));
             drawPlaced(out, state, false);
             out.drawStatic(pieces);

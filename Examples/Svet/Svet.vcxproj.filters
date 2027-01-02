@@ -33,6 +33,15 @@
     <ClInclude Include="src\Terrain.h">
       <Filter>Zdrojové soubory</Filter>
     </ClInclude>
+    <ClInclude Include="src\TerrainDetails.h">
+      <Filter>Zdrojové soubory</Filter>
+    </ClInclude>
+    <ClInclude Include="src\TileMesh.h">
+      <Filter>Zdrojové soubory</Filter>
+    </ClInclude>
+    <ClInclude Include="src\MeshSplit.h">
+      <Filter>Zdrojové soubory</Filter>
+    </ClInclude>
     <ClInclude Include="src\VertexEarthCurvature.h">
       <Filter>Zdrojové soubory</Filter>
     </ClInclude>
