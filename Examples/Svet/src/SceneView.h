@@ -24,6 +24,7 @@ struct SceneView
     static constexpr float kNarrowestView = 0.1f;   // stupne
     static constexpr float kWidestView = 150.0f;
     static constexpr float kLongestOriginStep = 10000.0f;   // m
+    static constexpr float kFarthestPlane = 600000.0f;   // m, nejvetsi vzdalena rovina
     static constexpr float kFastest = 20000.0f;   // m/s, zakladni rychlost letu i kurzoru
 
     std::optional<float> fov;
@@ -49,7 +50,7 @@ struct SceneView
         return SceneView{
             .fov = between("fov", kNarrowestView, kWidestView),
             .nearPlane = between("near", 0.02f, 9.0f),
-            .farPlane = between("far", 10.0f, 200000.0f),
+            .farPlane = between("far", 10.0f, kFarthestPlane),
             .speed = between("speed", 1.0f, kFastest),
             .shadowRange = between("shadowRange", 0.0f, 15000.0f),
             .shadowSoftness = between("shadowSoftness", 0.0f, 8.0f),

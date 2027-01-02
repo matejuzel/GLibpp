@@ -3,7 +3,7 @@ pripravily terrainviews tools/export_glibpp.py a presna_sit.py + skala.py odsud.
 samotna necte ani nemeni, jen na ne scena odkazuje relativni cestou.
 
   python scena_tatry.py <nova slozka> --blizko <slozka> --daleko <slozka> [--detail <slozka>]
-         [--zmereny <slozka>] [--okoli <slozka>]
+         [--zmereny <slozka>] [--okoli <slozka>] [--vyhled <slozka>]
 
 Nova slozka musi byt na tomtez disku. Jen standardni knihovna.
 """
@@ -21,6 +21,10 @@ TEXTURY = (('.jpg', 3000, 3600, 64), ('_r1.jpg', 1000, 1400, 16),
 
 # okoli ma kusy 10 x 8 km: 8 m/px ~7 MB na kus, 4 m/px ~27, 2 m/px ~107
 TEXTURY_OKOLI = (('_r8.jpg', 30000, 34000, 60), ('_r4.jpg', 10000, 12000, 12), ('.jpg', 2500, 3500, 4))
+
+# vyhled ma kusy 15 x 10 km: 20 m/px ~2 MB na kus, 8 m/px ~13, 4 m/px ~50, 2 m/px ~200; jemne jen kde jsou snimky
+TEXTURY_VYHLED = (('_r20.jpg', 50000, 56000, 120), ('_r8.jpg', 20000, 24000, 24),
+                  ('_r4.jpg', 8000, 10000, 8), ('.jpg', 3000, 4000, 3))
 
 
 def read_list(folder):
@@ -51,6 +55,7 @@ def main():
     arguments.add_argument('--daleko', required=True)
     arguments.add_argument('--detail', help='nejpresnejsi uroven')
     arguments.add_argument('--okoli', help='sirsi okoli (okruh.py)')
+    arguments.add_argument('--vyhled', help='dalsi prstenec kolem okoli (vyhled_cr.py), potrebuje --okoli')
     arguments.add_argument('--zmereny', help='namereny povrch nejpresnejsi urovne (zmereny.py)')
     options = arguments.parse_args()
 
@@ -118,13 +123,32 @@ def main():
             'clearance': 15,
         }
 
+    far = 200000
+    if options.vyhled:
+        if not options.okoli:
+            sys.exit('--vyhled lezi kolem --okoli')
+        around = relative(options.vyhled)
+        names, (left, top, right, bottom) = read_list(options.vyhled)
+        surroundings = [surroundings, {
+            'blocks': names,
+            'levels': [{'folder': around + '/blizko', 'to': 30000}, {'folder': around + '/daleko'}],
+            'textures': {
+                'folder': around + '/snimky',
+                'base': '_r40.jpg',
+                'streamed': [dict(zip(('suffix', 'load', 'release', 'most'), t)) for t in TEXTURY_VYHLED],
+            },
+            'heights': around + '/vysky.txt',
+            'clearance': 15,
+        }]
+        far = 450000   # z Krkonos za Tatry
+
     os.makedirs(options.slozka, exist_ok=True)
     scena.write(target, {
         'version': 1,
         'name': 'Tatry',
         'start': {'position': [0, 2600, 12000], 'yaw': 0, 'pitch': -8.6},
         'bounds': {'min': [left, 0, top], 'max': [right, scena.number(top_height, 1), bottom]},
-        'view': {'fov': 60, 'near': 5, 'far': 200000, 'speed': 150, 'shadowRange': 10000, 'shadowSoftness': 0,
+        'view': {'fov': 60, 'near': 5, 'far': far, 'speed': 150, 'shadowRange': 10000, 'shadowSoftness': 0,
                  'shadowReach': 12000, 'displacementRange': 600, 'displacementDetail': 0.3},
         'daylight': {'latitude': 49.22, 'longitude': 20.13, 'year': 2027, 'dayOfYear': 172, 'northTurn': 3.58, 'hour': 3.5, 'dayMinutes': 4,
                      'haze': 60000, 'valleyFog': {'range': 1000, 'base': 700, 'falloff': 250}},

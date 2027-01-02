@@ -39,7 +39,8 @@
 // Kus s ni se kresli podle ni, ostatni s "displacement"; prepina se to za behu.
 //
 // Cast "surroundings" ma stejna pole a popisuje sirsi okoli z vetsich a hrubsich kusu
-// (Funkce-108, tools/tatry/okruh.py). Stin nevrha a zakriveni zeme bere z "terrain".
+// (Funkce-108, tools/tatry/okruh.py); smi to byt i seznam nejvys dvou takovych prstencu,
+// od blizsiho (Funkce-112, tools/tatry/vyhled_cr.py). Stin nevrha a zakriveni zeme bere z "terrain".
 //
 // Povinne jsou "blocks", "levels" a "textures". Do terenu se neda narazit ani po
 // nem chodit, drzi jen kameru nad sebou.
@@ -89,6 +90,7 @@ namespace Terrain
     inline constexpr const char* kSurroundingsSection = "surroundings";
 
     inline constexpr size_t kMaxLevels = 4;
+    inline constexpr size_t kMaxRings = 2;          // kolik prstencu okoli smi scena mit
     inline constexpr size_t kMaxBlocks = 1024;      // pro tolik kusu nese stav volbu urovne
     inline constexpr float kLongestLevel = 60000.0f;   // m
     inline constexpr float kLongestRelief = 3000.0f;    // m, meze "surveyed"

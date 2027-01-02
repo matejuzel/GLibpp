@@ -308,13 +308,13 @@ namespace Daylight
         return std::end(kKeys)[-1].color();
     }
 
-    // groundBend = pokles zeme na ctverec vzdalenosti, kdyz je svet zakriveny
-    inline void setFog(Render::DrawList& out, const Settings& settings, Fog fog, const Core::Color& sky, float groundBend)
+    // reach = nasobek dohledu oparu v dalce; groundBend = pokles zeme na ctverec vzdalenosti, kdyz je svet zakriveny
+    inline void setFog(Render::DrawList& out, const Settings& settings, Fog fog, float reach, const Core::Color& sky, float groundBend)
     {
         // barva oblohy, jinak by vzdaleny teren koncil viditelnou hranou
         if (fog == Fog::Distance && settings.haze > 0.0f)
         {
-            out.setFog(sky, 1.0f / settings.haze);
+            out.setFog(sky, 1.0f / (settings.haze * reach));
         }
         if (fog == Fog::Valley && settings.valleyFog)
         {

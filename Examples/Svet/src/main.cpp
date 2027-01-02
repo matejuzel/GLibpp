@@ -290,8 +290,9 @@ namespace
         double day = 0.4;         // cas sveta ve dnech, zlomek = denni doba (0 pulnoc); se skutecnym sluncem od zacatku roku
         double daySkip = 0.0;     // kolik dne jeste rychle pretocit (klavesa T)
         Terrain::View terrain;    // volba siti a nastaveni rozlehleho terenu
-        Terrain::View surroundings;   // totez pro okoli; Zemi prebira z terrain
+        std::array<Terrain::View, Terrain::kMaxRings> surroundings;   // totez pro prstence okoli; Zemi prebiraji z terrain
         Daylight::Fog fog = Daylight::Fog::Distance;   // jen svet se skutecnym sluncem
+        float fogReach = 1.0f;    // kolikrat dal je videt skrz opar v dalce (Fog::Distance)
         size_t weather = 0;       // cilove pocasi, index do ViewerGame::climate
         Weather::Air air;         // vzduch, ktery k nemu plynule prechazi
 
@@ -385,7 +386,7 @@ namespace
         // nastavi setup, pak se nemeni (cte je i render vlakno)
         Assets::StaticSetHandle pieces = Assets::STATIC_SET_HANDLE_INVALID;   // zapecene kusy sveta
         Terrain::Ground terrain;                  // rozlehly teren; prazdny = scena ho nema
-        Terrain::Ground surroundings;             // jeho sirsi okoli; prazdne = scena ho nema
+        std::array<Terrain::Ground, Terrain::kMaxRings> surroundings;   // prstence jeho okoli od blizsiho; prazdny = scena ho nema
         Assets::StaticSetHandle sunCasters = Assets::STATIC_SET_HANDLE_INVALID;   // co vrha stin slunce a mesice
         std::optional<float> shadowReach;         // m, SceneView::shadowReach
         std::optional<Daylight::Settings> daylight;   // skutecne slunce; s pocasim urcuje jen drahu
@@ -440,7 +441,7 @@ namespace
             const size_t heatColumns = lampCount(state) + 1;
             return 17 + Weather::Sky::kCommands + Particles::System::kCommands + Render::PointLights::kMax + 1 + kHandParts + heatColumns
                 + placedParts + WorldCursorLook::kCommands + InfoPanel::Look::kCommands + terrain.drawListCapacity()
-                + surroundings.drawListCapacity();
+                + surroundings[0].drawListCapacity() + surroundings[1].drawListCapacity();
         }
 
         void setup(Host::SetupContext& context, ViewerState& initial)
@@ -477,7 +478,7 @@ namespace
                 {
                     throw around->value.error("surroundings je okoli terenu, scena potrebuje i cast terrain");
                 }
-                surroundings.load(around->value, context);
+                loadSurroundings(around->value, context);
             }
             if (world.pieces.empty() && terrain.empty())
             {
@@ -516,7 +517,10 @@ namespace
             initial = start;
             useSceneView(initial);
             initial.terrain = terrain.startView();
-            initial.surroundings = surroundings.startView();
+            for (size_t ring = 0; ring < surroundings.size(); ++ring)
+            {
+                initial.surroundings[ring] = surroundings[ring].startView();
+            }
             for (SceneWorld::MovableObject& object : world.movable)
             {
                 initial.placed.push_back(PlacedObject{
@@ -537,11 +541,17 @@ namespace
             if (!initial.ghost)
             {
                 terrain.clampAbove(initial.view.position);
-                surroundings.clampAbove(initial.view.position);
+                for (const Terrain::Ground& ring : surroundings)
+                {
+                    ring.clampAbove(initial.view.position);
+                }
             }
             // uz pro prvni snimky, jinak by byl cely teren nejpresnejsi
             terrain.selectLevels(initial.terrain, sightOf(initial));
-            surroundings.selectLevels(initial.surroundings, sightOf(initial));
+            for (size_t ring = 0; ring < surroundings.size(); ++ring)
+            {
+                surroundings[ring].selectLevels(initial.surroundings[ring], sightOf(initial));
+            }
             if (walkAtStart)
             {
                 startWalking(initial);
@@ -549,6 +559,25 @@ namespace
             setupDaylight(initial);
             setupWeather(context, initial);
             forgetLoadedScene();
+        }
+
+        // Jeden prstenec, nebo jejich seznam.
+        void loadSurroundings(const Core::JsonValue& section, Host::SetupContext& context)
+        {
+            if (!section.isArray())
+            {
+                surroundings[0].load(section, context);
+                return;
+            }
+            size_t count = 0;
+            for (const Core::JsonValue& ring : section.items())
+            {
+                if (count == surroundings.size())
+                {
+                    throw ring.error("prstencu okoli smi byt nejvys " + std::to_string(surroundings.size()));
+                }
+                surroundings[count++].load(ring, context);
+            }
         }
 
         // Stin slunce vrha teren i kusy sveta na nem.
@@ -736,14 +765,20 @@ namespace
             if (!state.ghost)
             {
                 terrain.clampAbove(state.view.position);
-                surroundings.clampAbove(state.view.position);
+                for (const Terrain::Ground& ring : surroundings)
+                {
+                    ring.clampAbove(state.view.position);
+                }
             }
             const Terrain::Sight sight = sightOf(state);
             terrain.selectLevels(state.terrain, sight);
             terrain.streamTextures(sight, step.textures);
-            state.surroundings.setEarthAs(state.terrain);
-            surroundings.selectLevels(state.surroundings, sight);
-            surroundings.streamTextures(sight, step.textures);
+            for (size_t ring = 0; ring < surroundings.size(); ++ring)
+            {
+                state.surroundings[ring].setEarthAs(state.terrain);
+                surroundings[ring].selectLevels(state.surroundings[ring], sight);
+                surroundings[ring].streamTextures(sight, step.textures);
+            }
             state.panel.update(step.dt);
             if (state.cursor.shown || state.panel.visible())
             {
@@ -770,7 +805,7 @@ namespace
                 }
             }
             const float bend = terrain.bendOf(state.terrain);
-            for (const Terrain::Ground* const ground : { &terrain, &surroundings })
+            for (const Terrain::Ground* const ground : { &terrain, &surroundings[0], &surroundings[1] })
             {
                 const std::optional<float> hit = ground->distanceAlong(state.view.position, direction, bend, nearest.value_or(state.farPlane));
                 if (hit)
@@ -998,6 +1033,8 @@ namespace
                 },
                     [](ViewerState& state) { return std::string(kFogNames[size_t(state.fog)]); },
                     [](ViewerState& state, const Arguments& arguments) { return setFog(state, arguments); });
+                commands.addVariable("fog range", "kolikrát dál je vidět skrz opar v dálce, 1 = podle scény a počasí",
+                    [](ViewerState& state) -> float& { return state.fogReach; }, 0.1, 100.0);
             }
             if (terrain.empty())
             {
@@ -1013,13 +1050,18 @@ namespace
                     std::format("do kolika metrů od kamery se kreslí {}. nejpřesnější síť terénu", level + 1),
                     [level](ViewerState& state) -> float& { return state.terrain.reach[level]; }, 0.0, Terrain::kLongestLevel);
             }
-            static constexpr const char* kSurroundingsNames[] = { "surroundings near", "surroundings middle", "surroundings far" };
-            static_assert(std::size(kSurroundingsNames) == Terrain::kMaxLevels - 1, "posledni uroven dosah nema");
-            for (size_t level = 0; level + 1 < surroundings.levelCount(); ++level)
+            static constexpr const char* kRingNames[] = { "surroundings", "horizon" };
+            static constexpr const char* kRingLevelNames[] = { "near", "middle", "far" };
+            static_assert(std::size(kRingNames) == Terrain::kMaxRings);
+            static_assert(std::size(kRingLevelNames) == Terrain::kMaxLevels - 1, "posledni uroven dosah nema");
+            for (size_t ring = 0; ring < surroundings.size(); ++ring)
             {
-                commands.addVariable(kSurroundingsNames[level],
-                    std::format("do kolika metrů od kamery se kreslí {}. nejpřesnější síť širšího okolí", level + 1),
-                    [level](ViewerState& state) -> float& { return state.surroundings.reach[level]; }, 0.0, Terrain::kLongestLevel);
+                for (size_t level = 0; level + 1 < surroundings[ring].levelCount(); ++level)
+                {
+                    commands.addVariable(std::format("{} {}", kRingNames[ring], kRingLevelNames[level]),
+                        std::format("do kolika metrů od kamery se kreslí {}. nejpřesnější síť {}. prstence okolí", level + 1, ring + 1),
+                        [ring, level](ViewerState& state) -> float& { return state.surroundings[ring].reach[level]; }, 0.0, Terrain::kLongestLevel);
+                }
             }
             commands.addSetting({
                 .name = "terrain relief",
@@ -1123,7 +1165,7 @@ namespace
             commands.addVariable("camera near", "blízká ořezová rovina v metrech; u stěn se sama přiblíží",
                 [](ViewerState& state) -> float& { return state.nearPlane; }, 0.02, 9.0);
             commands.addVariable("camera far", "vzdálená ořezová rovina v metrech; menší ořízne i oblohu",
-                [](ViewerState& state) -> float& { return state.farPlane; }, 10.0, 200000.0);
+                [](ViewerState& state) -> float& { return state.farPlane; }, 10.0, SceneView::kFarthestPlane);
             commands.addVariable("camera origin-step", "po kolika metrech se počátek kreslení posouvá za kamerou; 0 = stojí v nule (daleko od ní se obraz zblízka chvěje)",
                 [](ViewerState& state) -> float& { return state.originStep; }, 0.0, SceneView::kLongestOriginStep);
             commands.addVariable("camera size", "kolik metrů světa je na výšku obrazu s projekcí ortho",
@@ -2006,10 +2048,15 @@ namespace
             {
                 return usual;
             }
-            const float around = surroundings.empty()
-                ? beforeSky
-                : surroundings.emptyDepth(state.view, fov, aspect, beforeSky).value_or(0.0f);
-            return std::max(usual, std::min(*depth, around));
+            float nearest = *depth;
+            for (const Terrain::Ground& ring : surroundings)
+            {
+                if (!ring.empty())
+                {
+                    nearest = std::min(nearest, ring.emptyDepth(state.view, fov, aspect, beforeSky).value_or(0.0f));
+                }
+            }
+            return std::max(usual, nearest);
         }
 
         // Blizka rovina: u steny bliz, aby nebylo videt skrz ni, jinak ViewerState::nearPlane kvuli presnosti hloubky v dalce.
@@ -2166,7 +2213,7 @@ namespace
             const double elevationDeg = GLibpp::Math::rad2deg(sun.elevation);
             const Core::Color skyColor = Daylight::skyColor(elevationDeg);
             out.clear(skyColor);
-            Daylight::setFog(out, *daylight, state.fog, skyColor, terrain.bendOf(state.terrain));
+            Daylight::setFog(out, *daylight, state.fog, state.fogReach, skyColor, terrain.bendOf(state.terrain));
             // slunce pod obzorem sviti zespodu - zem pak dostane jen ambient (noc)
             out.setLight(Daylight::sunDirection(*daylight, sun), Daylight::ambientLight(elevationDeg));
             if (state.shadows && state.shadowRange > 0.0f && sun.elevation > 0.0)
@@ -2185,7 +2232,10 @@ namespace
         {
             out.setDebugTint(state.terrain.showsTextureQuality);
             terrain.draw(out, state.terrain, state.view.position.rounded(), state.displacement);
-            surroundings.draw(out, state.surroundings, state.view.position.rounded(), state.displacement);
+            for (size_t ring = 0; ring < surroundings.size(); ++ring)
+            {
+                surroundings[ring].draw(out, state.surroundings[ring], state.view.position.rounded(), state.displacement);
+            }
             out.setVertexParams<VertexWind>(windOf(state, wind));
             drawPlaced(out, state, false);
             out.drawStatic(pieces);
@@ -2234,15 +2284,15 @@ namespace
             const float bend = terrain.bendOf(state.terrain);
             if (daylight && state.fog != Daylight::Fog::Distance)
             {
-                Daylight::setFog(out, *daylight, state.fog, color, bend);
+                Daylight::setFog(out, *daylight, state.fog, state.fogReach, color, bend);
             }
             else if (state.air.fogFalloff > 0.0f)
             {
-                out.setHeightFog(color, light.fogDensity, state.air.fogBase, state.air.fogFalloff, bend);
+                out.setHeightFog(color, light.fogDensity / state.fogReach, state.air.fogBase, state.air.fogFalloff, bend);
             }
             else
             {
-                out.setFog(color, light.fogDensity);
+                out.setFog(color, light.fogDensity / state.fogReach);
             }
         }
 
