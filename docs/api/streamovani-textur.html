@@ -57,6 +57,16 @@ else if (requested)
     textures.release(slot);
 }</code></pre>
 
+<h2>Sítě</h2>
+<p>Stejně se za běhu nahrávají i sítě, zatím jen na Direct3D 12. Náhradní obsah nemají: dokud <code>isReady</code> vrací <code>false</code>, kresli něco jiného, třeba hrubší síť.</p>
+<pre><code>// setup: obálka a zdroj, který síť vyrobí na pracovním vlákně
+misto = context.resources.meshRegisterStreamed(obalka, [cesta] { return nactiSit(cesta); });
+
+// update
+step.meshes.load(misto);
+state.podrobne = step.meshes.isReady(misto);</code></pre>
+<p>Při uvolnění síť nejdřív přestaň kreslit a <code>release</code> zavolej až o <code>interpolationDelay + 1</code> kroků později (nejvýš 9), obraz je o tolik pozadu. Streamovaná síť nesmí mít vlastní hodnoty vrcholu.</p>
+
 <h2>Meze a odchylky</h2>
 <div class="box note"><span class="t">Co neslibuje</span>
   <p>Kdy obsah dorazí (záleží na disku a velikosti); požadavek, který pracovní vlákno už začalo, se dokončí, i když ho hra mezitím zrušila; ukončení programu počká na rozdělané dekódování velké textury (zbytky <code>Streaming-13</code>). Meshe se zatím streamovat nedají (<code>Streaming-2</code>).</p>
