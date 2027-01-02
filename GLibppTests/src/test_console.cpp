@@ -56,6 +56,7 @@ namespace
         std::atomic<bool> fpsCounter{ false };
         bool fullscreen = false;
         int fullscreenChanges = 0;
+        std::string scene;   // co chtel import
         Host::GameConsole<World> console;
 
         Rig() : console(views, Input::KEY_F1, links())
@@ -91,6 +92,7 @@ namespace
             wanted.nextLogLine = [this](std::string& line) { return log.next(line); };
             wanted.missedLogLines = [this]() { return log.missed(); };
             wanted.fpsCounter = &fpsCounter;
+            wanted.changeScene = [this](const std::string& name) { scene = name; };
             wanted.isFullscreen = [this]() { return fullscreen; };
             wanted.setFullscreen = [this](bool wantedState)
             {
@@ -280,6 +282,31 @@ namespace
               "nabidka: z vyctu hodnot je oznacena ta nastavena");
     }
 
+    void testImport()
+    {
+        Rig rig;
+        check(rig.run({ "import" }).find("failed") != std::string::npos && rig.scene.empty(), "import: bez jmena sceny nic nezada");
+        rig.run({ "alias tma \"set light off\"", "bind F2 tma" });
+        check(rig.run({ "import nova && set detail 0.1", "set detail 0.2" }).empty() && rig.scene == "nova" && rig.world.detail != 0.1f,
+            "import: zada scenu a dalsi prikazy i radky cekaji na vysledek");
+
+        // hostitel nacetl jinou hru: jine prikazy i vychozi hodnoty
+        rig.world = World{ .detail = 0.7f };
+        rig.console.forgetGame();
+        rig.console.commands().addVariable("detail", "podrobnost", [](World& state) -> float& { return state.detail; }, 0.05f, 1.0f);
+        rig.console.commands().addVariable("tone", "jina hra", [](World& state) -> bool& { return state.light; });
+        rig.console.offerScenes({ "nova", "stara" });
+        rig.console.begin(rig.world);
+        rig.console.renderingChanged(true, "hotovo");
+        const std::string answers = rig.run({}, 8);
+        check(answers.find(" ok") != std::string::npos, "import: cekajici radky pokracuji v nove hre");
+        check(rig.world.detail == 0.2f, "import: prikazy za vymenou meni stav nove hry");
+        rig.run({ "reset detail" });
+        check(rig.world.detail == 0.7f, "import: reset vraci vychozi hodnotu nove hry");
+        check(rig.run({ "set light off" }).find("failed") != std::string::npos, "import: prikaz stare hry uz neni");
+        check(rig.run({ "show help tma" }).find("tma") != std::string::npos, "import: alias vymenu prezije");
+    }
+
     void testFpsCounter()
     {
         Assets::ResourceManager resources;
@@ -342,4 +369,5 @@ void GLibppTests::runConsoleTests()
     testHelpAndValues();
     testValuesInOptions();
     testFpsCounter();
+    testImport();
 }

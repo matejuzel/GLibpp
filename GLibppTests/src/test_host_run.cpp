@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <cstdint>
 #include <cstdio>
@@ -26,6 +27,8 @@
 #include <future>
 #include <memory>
 #include <mutex>
+#include <set>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -142,12 +145,16 @@ namespace HostRunTest
         std::function<void()> draw = []() {};
         bool platformFails = false;
         bool backendFails = false;
+        std::atomic<int> backendsAlive{ 0 };
+        std::atomic<int> mostBackends{ 0 };      // nejvic najednou
+        std::atomic<int> backendFailures{ 0 };   // kolik dalsich backendu nevznikne
         bool controllerFails = false;
         bool controllerRunFails = false;
         bool saveFails = false;
         std::atomic<int> lossesLeft{ 0 };      // kolikrat se jeste ztrati karta
         std::atomic<int> failuresAfterLoss{ 0 };   // kolikrat pak backend nevznikne
         bool hasFont = false;   // konzole ho potrebuje
+        std::set<uint32_t> firstTextures;   // prvni textura kazde sceny (SceneGame)
         std::filesystem::path savedTo;   // cte se az po konci behu
     };
 
@@ -391,12 +398,19 @@ namespace HostRunTest
             {
                 throw std::runtime_error("backend nejde");
             }
+            if (world->backendFailures > 0)
+            {
+                --world->backendFailures;
+                throw std::runtime_error("scena se nevejde na kartu");
+            }
             if (world->at("karta ztracena") >= 0 && world->failuresAfterLoss > 0)
             {
                 --world->failuresAfterLoss;
                 throw std::runtime_error("karta se jeste vzpamatovava");
             }
             world->add("backend vznikl");
+            ++world->backendsAlive;
+            world->mostBackends = (std::max)(world->mostBackends.load(), world->backendsAlive.load());
         }
 
         bool deviceLost() const noexcept
@@ -412,6 +426,7 @@ namespace HostRunTest
 
         ~TestBackendDIB()
         {
+            --world->backendsAlive;
             world->add("backend zanikl");
         }
     };
@@ -457,6 +472,130 @@ namespace HostRunTest
         }
     };
 
+    // Hra, ktera umi nacist jinou scenu (Funkce-95). "chybna" nejde nacist,
+    // "velka" nakreslit, "cizi" hra nezna, "rychla" ma jiny krok.
+    struct SceneGame
+    {
+        using State = GameState;
+
+        std::string scene = "prvni";
+
+        // ceka na neco z jineho vlakna; false = nedockal se
+        template <typename Condition>
+        static bool waitFor(Condition&& condition)
+        {
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+            while (!condition())
+            {
+                if (std::chrono::steady_clock::now() > deadline)
+                {
+                    return false;
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+            return true;
+        }
+
+        ~SceneGame()
+        {
+            if (scene == "vyjimka")
+            {
+                check(world->backendsAlive == 0, "import: hra, ktera selhala po vymene, zanikne az po vykreslovani");
+            }
+            world->add("zanikla " + scene);
+        }
+
+        size_t drawListCapacity() const
+        {
+            return 4;
+        }
+
+        void setup(Host::SetupContext& context, State& initial)
+        {
+            world->add("setup " + scene);
+            const Assets::TextureHandle texture = context.resources.textureRegister({ .width = 1, .height = 1, .pixels = { 0xFFFFFFFFu } });
+            world->firstTextures.insert(texture.index);
+            initial.step = 100;
+            if (scene == "chybna")
+            {
+                throw std::runtime_error("vadna data");
+            }
+            if (scene == "velka")
+            {
+                world->backendFailures = 2;   // ani navrat nevyjde napoprve
+            }
+            if (scene == "druha")
+            {
+                const int framesBefore = world->frames;
+                check(waitFor([framesBefore]() { return world->frames > framesBefore + 2; }), "import: dosavadni scena se behem nacitani dal kresli");
+                check(waitFor([]() { return world->at("mys se pohnula") >= 0; }), "import: okno behem nacitani dal prijima zpravy");
+            }
+            if (scene == "ztrata")
+            {
+                world->failuresAfterLoss = 1;
+                world->lossesLeft = 1;
+                check(waitFor([]() { return world->at("karta ztracena") >= 0; }), "import: karta se behem nacitani ztratila");
+            }
+            if (scene == "zavrena")
+            {
+                check(waitFor([]() { return world->at("okno zavreno") >= 0; }), "import: okno se behem nacitani zavrelo");
+            }
+            if (scene == "rychla")
+            {
+                context.logicHz = 400.0f;
+            }
+        }
+
+        void update(State& state, Host::LogicStep& step) const
+        {
+            if (world->at("krok " + scene) < 0)
+            {
+                check(state.step == 100, "import: scena " + scene + " zacina stavem ze sveho setup");
+                check(std::fabs(step.dt - (scene == "rychla" ? 1.0f / 400.0f : 1.0f / 200.0f)) < 1e-6f, "import: scena " + scene + " ma svuj krok logiky");
+                check(step.input.mouse.motionX() == 0, "import: pohyb mysi z doby nacitani scena " + scene + " nedostane");
+            }
+            world->once("krok " + scene);
+            ++state.step;
+            if (++world->steps > 4000)
+            {
+                step.requestQuit();
+            }
+        }
+
+        void registerCommands(Host::CommandTable<State>& commands) const
+        {
+            commands.add({ .name = "where", .description = "ktera scena" },
+                [this](State&, const Host::CommandArguments&, Host::CommandOutput& out) { out.print("tady " + scene); });
+            if (scene == "vyjimka")
+            {
+                throw std::runtime_error("prikazy nejdou pridat");
+            }
+        }
+
+        std::vector<std::string> sceneNames() const
+        {
+            return { "prvni", "druha" };
+        }
+
+        std::unique_ptr<SceneGame> openScene(const std::string& name) const
+        {
+            if (name == "cizi")
+            {
+                throw std::runtime_error("neznam");
+            }
+            auto next = std::make_unique<SceneGame>();
+            next->scene = name;
+            return next;
+        }
+
+        void buildDrawList(Render::DrawList&, const State&, const Render::FrameInfo&) const
+        {
+            world->once("snimek " + scene);
+            ++world->frames;
+        }
+    };
+    static_assert(Host::HasScenes<SceneGame> && !Host::HasScenes<TestGame>);
+
     struct Result
     {
         std::string error;          // text vyjimky z Host::run; prazdny = vratil se bez ni
@@ -464,7 +603,7 @@ namespace HostRunTest
     };
 
     // Host::run na vlastnim vlakne, aby zaseknuty beh nezasekl testy
-    template <typename Backend = TestBackendDIB>
+    template <typename Backend = TestBackendDIB, typename Game = TestGame>
     Result run(World& w, const Host::Settings& changes = {})
     {
         world = &w;
@@ -477,10 +616,10 @@ namespace HostRunTest
         {
             Result r;
             r.caller = std::this_thread::get_id();
-            TestGame game;
+            Game game;
             try
             {
-                Host::run<Backend, TestGame, FakePlatform>(game, settings);
+                Host::run<Backend, Game, FakePlatform>(game, settings);
             }
             catch (const std::exception& e)
             {
@@ -957,6 +1096,97 @@ namespace HostRunTest
         check(run(w, Host::Settings{}).error.empty() && answered, "Host::run: pozadavek na sit projde pracovnim a render vlaknem a odpoved se vrati hre");
     }
 
+    // Spusti SceneGame s prikazy lines a vrati, co konzole odpovedela.
+    std::string runScenes(World& w, const char* lines, Result& result)
+    {
+        const std::filesystem::path commands = std::filesystem::temp_directory_path() / "glibpp_test_import.txt";
+        const std::filesystem::path answerFile = commands.string() + ".answers";
+        std::error_code ignored;
+        std::filesystem::remove(answerFile, ignored);
+        std::ofstream(commands, std::ios::binary) << lines;
+        w.hasFont = true;
+        Host::Settings settings;
+        settings.console.enabled = true;
+        settings.console.commandFile = Core::pathToUtf8(commands);
+        result = run<TestBackendDIB, SceneGame>(w, settings);
+        std::stringstream text;
+        text << std::ifstream(answerFile, std::ios::binary).rdbuf();
+        std::filesystem::remove(commands, ignored);
+        std::filesystem::remove(answerFile, ignored);
+        return text.str();
+    }
+
+    // import, pri kterem se neco pokazi i mimo novou scenu
+    void testSceneChangeFailures()
+    {
+        {
+            World w;
+            Result r;
+            const std::string answers = runScenes(w, "import ztrata\nwait 0.05\nwhere\nquit\n", r);
+            check(r.error.empty() && answers.find("1 failed") != std::string::npos && answers.find("3: tady prvni") != std::string::npos,
+                "import: ztrata karty behem nacitani scenu odmitne a hra jede dal " + r.error);
+            check(countOf(w, "backend vznikl") == 2 && w.at("krok ztrata") < 0, "import: po ztrate karty se obnovi dosavadni scena");
+        }
+        {
+            World w;
+            Result r;
+            runScenes(w, "wait 0.05\nimport vyjimka\n", r);
+            check(r.error.find("prikazy nejdou pridat") != std::string::npos && countOf(w, "zanikla vyjimka") == 1 && w.at("okno zaniklo") >= 0,
+                "import: vyjimka z kodu nove hry po vymene ukonci beh v poradi");
+        }
+        {
+            World w;
+            w.pump = [&w](Host::WindowEvents& e)
+            {
+                if (w.at("setup zavrena") >= 0 && w.at("okno zavreno") < 0)
+                {
+                    e.closeRequested();
+                    w.add("okno zavreno");
+                }
+            };
+            Result r;
+            runScenes(w, "import zavrena\n", r);
+            check(r.error.empty() && w.at("krok zavrena") < 0 && countOf(w, "backend vznikl") == 1 && w.at("zanikla zavrena") >= 0,
+                "import: po zavreni okna behem nacitani se uz nic nevymeni");
+        }
+    }
+
+    // import (Funkce-95): vymeni hru i vykreslovani, a co nejde, necha byt
+    void testSceneChange()
+    {
+        World w;
+        w.pump = [&w](Host::WindowEvents& e)
+        {
+            if (w.at("setup druha") >= 0 && w.at("mys se pohnula") < 0)
+            {
+                e.mouseMotion(50, 0);
+                w.add("mys se pohnula");
+            }
+        };
+        Result r;
+        const std::string answers = runScenes(w,
+            "alias kde where\nwait 0.05\nimport chybna\nkde\nimport druha\nkde\nimport cizi && where\n"
+            "import velka\nkde\nwait 0.05\nimport rychla && where\nwait 0.05\nquit\n", r);
+        const auto has = [&answers](const char* part) { return answers.find(part) != std::string::npos; };
+
+        check(r.error.empty(), "import: beh skonci bez vyjimky " + r.error);
+        check(has("3 failed") && has("vadna data") && has("4: tady prvni"), "import: scena, ktera nejde nacist, necha bezet dosavadni a rekne proc");
+        check(has("5 ok") && has("6: tady druha"), "import: po vymene plati prikazy nove hry a alias zustal");
+        check(has("7 failed") && !has("7: tady"), "import: neznama scena selze a prikaz za && se neprovede");
+        check(has("8 failed") && has("nevejde na kartu") && has("9: tady druha"), "import: scena, ktera nejde nakreslit, vrati dosavadni");
+        check(has("11 ok") && has("11: tady rychla"), "import: prikaz za && pocka na novou scenu");
+        check(w.firstTextures.size() == 1, "import: kazda scena zacina s prazdnym ulozistem assetu");
+        check(inOrder(w, { "snimek prvni", "setup druha", "krok druha" }) && w.at("snimek druha") >= 0 && w.at("snimek rychla") >= 0,
+            "import: nova scena se kroci i kresli");
+        check(w.at("krok chybna") < 0 && w.at("krok velka") < 0 && w.at("snimek velka") < 0, "import: odmitnuta scena se nekroci ani nekresli");
+        check(w.threadOf("setup druha") == w.threadOf("setup prvni") && w.threadOf("zanikla druha") == w.threadOf("setup prvni"),
+            "import: nova scena vznika i zanika na vlakne logiky");
+        check(inOrder(w, { "setup druha", "zanikla druha", "okno zaniklo", "zanikla prvni" }), "import: nahrazena scena zanikne hned, prvni patri volajicimu");
+        // prvni, druha, navrat k druhe po "velka" a rychla; chybna a cizi vykreslovani nezastavi
+        check(w.mostBackends == 1, "import: na karte je vzdy jen jedna scena");
+        check(countOf(w, "backend vznikl") == 4 && countOf(w, "backend zanikl") == 4, "import: vykreslovani se spousti jen pri vymene");
+    }
+
     // F9 (Funkce-48): jeden stisk = jeden snimek, i kdyz se drzena klavesa hlasi opakovane
     void testScreenshot()
     {
@@ -1081,6 +1311,8 @@ namespace GLibppTests
         HostRunTest::testDeviceLost();
         HostRunTest::testDeviceLostD3D12();
         HostRunTest::testMeshStreamingWired();
+        HostRunTest::testSceneChange();
+        HostRunTest::testSceneChangeFailures();
         HostRunTest::testPlatformServices();
         HostRunTest::testSetupTasks();
         HostRunTest::testScreenshot();

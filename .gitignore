@@ -62,6 +62,8 @@ glibpp.ini
 /data/risen/
 # vychozi slozka prohlizece sveta (Examples/Svet, data vyrobi tools/priprav_svet.py)
 /data/svet/
+# kde lezi dalsi sceny pro prikaz import, na kazdem pocitaci jinde (Examples/Svet/src/SceneList.h)
+/data/sceny.txt
 
 # nastaveni VS Code (spousteci konfigurace odkazuji na soukroma data)
 .vscode/

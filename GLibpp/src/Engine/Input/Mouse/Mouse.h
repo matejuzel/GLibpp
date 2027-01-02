@@ -88,6 +88,15 @@ namespace GLibpp::Input
 
         // --- CTENI (vlakno logiky) ---
 
+        // Zahodi pohyb a kolecko, ktere se nasbiraly, zatimco se nekrokovalo (nacitani
+        // sceny). Poloha, tlacitka i zamceni zustanou.
+        void dropMotion()
+        {
+            m_rawMotionX.store(0, std::memory_order_relaxed);
+            m_rawMotionY.store(0, std::memory_order_relaxed);
+            m_rawWheel.store(0, std::memory_order_relaxed);
+        }
+
         // Zmrazi polohu a tlacitka pro tento krok; JEDNOU na zacatku kazdeho kroku.
         void update()
         {

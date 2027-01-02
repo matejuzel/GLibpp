@@ -11,6 +11,9 @@
 
 #include <concepts>
 #include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
 
 namespace GLibpp::Host
 {
@@ -142,11 +145,32 @@ namespace GLibpp::Host
     //   void registerCommands(CommandTable<SimulationOf<Game>>& commands) const
     //     Jednou po setup, na vlakne logiky, jen se zapnutou konzoli. Prikazy
     //     pak bezi na zacatku kroku pred update a dostanou stav, se kterym
-    //     update pracuje. Smeji si pamatovat hru (this), ta zije cely beh.
+    //     update pracuje. Smeji si pamatovat hru (this), ta je prezije.
     template <typename Game>
     concept HasCommands = requires(const Game& constGame, CommandTable<SimulationOf<Game>>& commands)
     {
         { constGame.registerCommands(commands) } -> std::same_as<void>;
+    };
+
+    // Umi hra za behu nacist jinou scenu (nepovinne, prikaz konzole import, Funkce-95)?
+    //
+    //   std::vector<std::string> sceneNames() const
+    //     Nabidka pro konzoli; cte se jednou po setup kazde hry, jen se zapnutou konzoli.
+    //
+    //   std::unique_ptr<Game> openScene(const std::string& name) const
+    //     Nova hra pro scenu name, pred setup; name nemusi byt z nabidky.
+    //     Neznama scena = std::runtime_error s duvodem pro uzivatele.
+    //
+    // Oboji na vlakne logiky. Hostitel pak novou hru pripravi (setup), zatimco stara
+    // se dal kresli, jen stoji, a kdyz vsechno vyjde, starou zrusi i s assety a stavem.
+    // Kdyz nova nejde nacist nebo nakreslit, pokracuje stara. Hra, kterou predal
+    // volajici Host::run, zanikne az s nim. Pri vymene jsou v pameti obe. Zavreni
+    // okna behem nacitani pocka, az setup nove hry dobehne.
+    template <typename Game>
+    concept HasScenes = requires(const Game& constGame, const std::string& name)
+    {
+        { constGame.sceneNames() } -> std::same_as<std::vector<std::string>>;
+        { constGame.openScene(name) } -> std::same_as<std::unique_ptr<Game>>;
     };
 
     // Hra z pohledu logiky: co musi typ hry mit, aby ho hostitel umel

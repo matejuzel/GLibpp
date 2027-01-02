@@ -25,6 +25,9 @@
 // repa). V gitu je jen maly ukazkovy svet data/ukazkovy_svet (vypocital ho
 // tools/ukazkovy_svet.py), jina data ne.
 //
+// Jinou scenu nacte za behu prikaz konzole "import <jmeno>" (Funkce-95); nabidka je v
+// SceneList.h, dalsi slozky prida soubor data/sceny.txt. Neulozene zmeny pri tom zmizi.
+//
 // Ovladani:
 //   kliknuti do okna   zamkne kurzor - mys pak otaci pohledem
 //   ESC                pusti kurzor; dalsi ESC ukonci program
@@ -137,6 +140,7 @@
 //     sweepSphere, distanceToNearest, Geometry::nearPlaneFor, Funkce-67); svet vybira, co je pevne, a rozmery postavy
 //   - konzole (Settings::console, registerCommands, Funkce-77): svet dodava
 //     jen prikazy
+//   - vymena sceny za behu (sceneNames, openScene, Funkce-95)
 //   - rostouci stav (LerpInto, drawListCapacity podle stavu, Engine-18):
 //     vlozenych objektu muze byt kolik chce
 //   - telo main (Host::runMain) a prepinace hostitele (Host::applyHostOption)
@@ -196,6 +200,7 @@
 #include "HeatHaze.h"
 #include "InfoPanel.h"
 #include "Particles.h"
+#include "SceneList.h"
 #include "SceneView.h"
 #include "SceneWorld.h"
 #include "SolidWorld.h"
@@ -384,6 +389,8 @@ namespace
         std::optional<Assets::SceneStart> startOverride;   // --camera: misto startu ze sceny
         bool walkAtStart = false;        // --walk
 
+        std::vector<SceneList::Entry> scenes;   // co nabidne import; naplni setup
+
         // nastavi setup, pak se nemeni (cte je i render vlakno)
         Assets::StaticSetHandle pieces = Assets::STATIC_SET_HANDLE_INVALID;   // zapecene kusy sveta
         TerrainDetails::Tiles details;            // podrobny teren kolem kamery misto prstencu okoli
@@ -446,8 +453,44 @@ namespace
                 + details.drawListCapacity() + surroundings[0].drawListCapacity() + surroundings[1].drawListCapacity();
         }
 
+        std::vector<std::string> sceneNames() const
+        {
+            std::vector<std::string> names;
+            for (const SceneList::Entry& entry : scenes)
+            {
+                names.push_back(entry.name);
+            }
+            return names;
+        }
+
+        // Prepinace prikazove radky, ktere patri k prvni scene (kamera, hodina, pocasi,
+        // dosahy), se na dalsi neprenaseji; ostatni ano.
+        std::unique_ptr<ViewerGame> openScene(const std::string& name) const
+        {
+            const auto wanted = std::find_if(scenes.begin(), scenes.end(),
+                [&name](const SceneList::Entry& entry) { return entry.name == name; });
+            const bool isPath = name.find_first_of("/\\") != std::string::npos;
+            if (wanted == scenes.end() && !isPath)
+            {
+                std::string known;
+                for (const SceneList::Entry& entry : scenes)
+                {
+                    known += (known.empty() ? "" : ", ") + entry.name;
+                }
+                throw std::runtime_error("takovou neznám; jsou tu: " + (known.empty() ? "žádné" : known) + ", jinak cesta ke složce");
+            }
+            const SceneList::Place place = wanted != scenes.end() ? wanted->place : SceneList::placeOf(name);
+            auto next = std::make_unique<ViewerGame>();
+            next->dataDir = place.folder;
+            next->sceneName = place.scene;
+            next->start = start;
+            next->start.torch = false;   // jina scena ji mit nemusi
+            return next;
+        }
+
         void setup(Host::SetupContext& context, ViewerState& initial)
         {
+            scenes = SceneList::find(context.assets);
             const auto loadingBegan = std::chrono::steady_clock::now();
             const std::string sceneFile = sceneName + ".json";
             try

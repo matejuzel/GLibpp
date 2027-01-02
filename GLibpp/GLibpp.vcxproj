@@ -195,6 +195,7 @@
     <ClInclude Include="src\Engine\Host\HostPlatformWin32.h" />
     <ClInclude Include="src\Engine\Host\HostSettings.h" />
     <ClInclude Include="src\Engine\Host\LogicPipeline.h" />
+    <ClInclude Include="src\Engine\Host\GameWorld.h" />
     <ClInclude Include="src\Platform\Win32\Window\MonitorSelect.h" />
     <ClInclude Include="src\Engine\Host\OwnedThread.h" />
     <ClInclude Include="src\Engine\Host\RenderSession.h" />

@@ -113,6 +113,7 @@ $gameLogic = "GLibpp\src\Engine\Host\GameLogic.h"
 $logicPipeline = "GLibpp\src\Engine\Host\LogicPipeline.h"
 $monitorSelect = "GLibpp\src\Platform\Win32\Window\MonitorSelect.h"
 $hostRun = "GLibpp\src\Engine\Host\Host.h"
+$gameWorld = "GLibpp\src\Engine\Host\GameWorld.h"
 $hostPlatform = "GLibpp\src\Engine\Host\HostPlatform.h"
 $renderSession = "GLibpp\src\Engine\Host\RenderSession.h"
 $ownedThread = "GLibpp\src\Engine\Host\OwnedThread.h"
@@ -823,7 +824,7 @@ $mutations = @(
     @{ Name = "ulohy: kusy podle poctu vlaken"; File = $taskSystem; Edits = @(
         @{ Old = 'constexpr size_t kMostPieces = 256;'
            New = 'const size_t kMostPieces = threadCount();' }) },
-    @{ Name = "hostitel: workerThreads se necte"; File = $hostRun; Edits = @(
+    @{ Name = "hostitel: workerThreads se necte"; File = $gameWorld; Edits = @(
         @{ Old = 'settings.workerThreads > 0 ? settings.workerThreads : OS::physicalCoreCount()'
            New = 'OS::physicalCoreCount()' }) },
     @{ Name = "kolize: strom nenavstivi pravou polovinu"; File = $collisionWorld; Edits = @(
@@ -3355,14 +3356,14 @@ $mutations = @(
            New = '' }) },
 
     @{ Name = "logika: pocatecni stav se nepublikuje"; File = $logicPipeline; Edits = @(
-        @{ Old = 'publish(0.0);'
+        @{ Old = 'publish(time);'
            New = '' }) },
 
     @{ Name = "logika: pocatecni stav se publikuje pred setup"; File = $logicPipeline; Edits = @(
         @{ Old = 'game.setup(context, state);'
            New = '' },
-        @{ Old = 'publish(0.0);'
-           New = 'publish(0.0); game.setup(context, state);' }) },
+        @{ Old = 'publish(time);'
+           New = 'publish(time); game.setup(context, state);' }) },
 
     @{ Name = "logika: vstup se pred krokem nezmrazi"; File = $logicPipeline; Edits = @(
         @{ Old = 'input.keyboard.update();'
@@ -5465,6 +5466,90 @@ $mutations = @(
     @{ Name = "konzole: zmena vykreslovani mereni neukonci"; File = $gameConsole; Edits = @(
         @{ Old = 'endMeasurement(job, "měření přerušila změna vykreslování\n", false);'
            New = '' }) },
+
+    @{ Name = "import: nepovedene nacteni ukonci hru"; File = $hostRun; Edits = @(
+        @{ Old = '                refuse(error);
+                return;
+            }
+            if (!running.isRunning())'
+           New = '                throw;
+            }
+            if (!running.isRunning())' }) },
+
+    @{ Name = "import: po neuspechu se nekresli dosavadni scena"; File = $hostRun; Edits = @(
+        @{ Old = 'restartRendering(rendering, backends, world->surroundings(platform, links, settings), world->logic, running);'
+           New = 'restartRendering(rendering, backends, next->surroundings(platform, links, settings), next->logic, running);' }) },
+
+    @{ Name = "import: ztrata karty behem nacitani se nepozna"; File = $hostRun; Edits = @(
+        @{ Old = '            if (rendering->deviceLost())
+            {
+                // nejdriv'
+           New = '            if (false)
+            {
+                // nejdriv' }) },
+
+    @{ Name = "import: pohyb mysi z nacitani dostane nova hra"; File = $hostRun; Edits = @(
+        @{ Old = '                            input.mouse.dropMotion();
+'
+           New = '' }) },
+
+    @{ Name = "import: nova hra zanikne driv nez jeji vykreslovani"; File = $hostRun; Edits = @(
+        @{ Old = '            std::swap(world, next);
+            world->logic.takeConsole(next->logic);
+'
+           New = '            next->logic.takeConsole(world->logic);
+            std::swap(world, next);
+' }) },
+
+    @{ Name = "import: nova hra nedostane konzoli"; File = $hostRun; Edits = @(
+        @{ Old = '            world->logic.takeConsole(next->logic);
+'
+           New = '' }) },
+
+    @{ Name = "import: vymena zustane u stare hry"; File = $hostRun; Edits = @(
+        @{ Old = '            std::swap(world, next);
+'
+           New = '' }) },
+
+    @{ Name = "import: krok logiky zustane podle prvni sceny"; File = $hostRun; Edits = @(
+        @{ Old = '                                if (world->logicHz != hzBefore)'
+           New = '                                if (world->logicHz < 0.0f)' }) },
+
+    @{ Name = "import: nacteni zastavi vykreslovani predem"; File = $hostRun; Edits = @(
+        @{ Old = '            std::unique_ptr<GameWorld<Game, OS>> next;
+            try
+            {'
+           New = '            std::unique_ptr<GameWorld<Game, OS>> next;
+            rendering->stopAndJoin();
+            try
+            {' }) },
+
+    @{ Name = "import: dalsi prikaz na novou scenu neceka"; File = $gameConsole; Edits = @(
+        @{ Old = '            links.changeScene(name);
+            waitForRendering();'
+           New = '            links.changeScene(name);' }) },
+
+    @{ Name = "import: bez jmena se presto zada"; File = $gameConsole; Edits = @(
+        @{ Old = '                out.fail("čekám: <scéna>, nabídka se ukáže při psaní");
+                return;'
+           New = '                out.fail("čekám: <scéna>, nabídka se ukáže při psaní");' }) },
+
+    @{ Name = "import: prikazy stare hry zustanou"; File = $gameConsole; Edits = @(
+        @{ Old = '            table = {};
+            startValues.clear();
+            addOwnCommands();
+'
+           New = '            startValues.clear();
+' }) },
+
+    @{ Name = "import: reset vraci hodnoty stare hry"; File = $gameConsole; Edits = @(
+        @{ Old = '            table = {};
+            startValues.clear();'
+           New = '            table = {};' }) },
+
+    @{ Name = "import: aliasy se ztrati"; File = $gameConsole; Edits = @(
+        @{ Old = '            for (const Shortcut& alias : std::exchange(aliases, {}))'
+           New = '            for (const Shortcut& alias : std::vector<Shortcut>{})' }) },
 
     @{ Name = "konzole: measure ceka na vysledek navzdy"; File = $gameConsole; Edits = @(
         @{ Old = 'else if (job.measureLeft < 0.0f)'

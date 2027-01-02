@@ -11,6 +11,7 @@
 #include "DeviceRecovery.h"
 #include "GameLogic.h"
 #include "LogicPipeline.h"
+#include "GameWorld.h"
 #include "HostPlatform.h"
 #include "HostSettings.h"
 #include "OwnedThread.h"
@@ -104,6 +105,124 @@ namespace GLibpp::Host
             logic.renderingChanged(succeeded, message);
         }
 
+        // Spusti vykreslovani nad svetem, ktery uz bezel. Karta se po chybe muze chvili
+        // vzpamatovavat, proto na nekolik pokusu; kdyz nevyjde zadny, vyhodi vyjimku
+        // posledniho. Zavre-li se mezitim okno, vrati se a rendering je prazdny.
+        template <typename Game, typename OS>
+        void restartRendering(std::unique_ptr<RenderSession>& rendering, RenderBackends<Game, OS>& backends,
+                              const RenderSurroundings<Game, OS>& surroundings, LogicPipeline<Game>& logic,
+                              const Core::RunState& running)
+        {
+            for (uint32_t attempt = 1; running.isRunning(); ++attempt)
+            {
+                logic.renderingRestarted();
+                try
+                {
+                    rendering = backends.start(surroundings);
+                    rendering->waitUntilReady();
+                    logic.renderingStarted(rendering->rendering());
+                    return;
+                }
+                catch (const std::exception& error)
+                {
+                    rendering.reset();
+                    Core::Log::warning("vykreslovani: pokus %u z %u nevysel: %s", attempt, DeviceRecovery::kAttempts, error.what());
+                    if (attempt == DeviceRecovery::kAttempts)
+                    {
+                        throw;
+                    }
+                }
+                std::this_thread::sleep_for(DeviceRecovery::kPause);
+            }
+        }
+
+        // Nacte scenu name (HasScenes::openScene) a vymeni za ni celou hru i s
+        // vykreslovanim. Nova se pripravi vedle stare, ta se pritom dal kresli. Kdyz
+        // nova nejde nacist nebo nakreslit, zustane stara a duvod rekne konzole. Zavre-li
+        // se mezitim okno nebo selze stare vykreslovani, nic nevymeni; zaridi se podle
+        // toho smycka logiky. Vyhodi, az kdyz nejde znovu spustit ani stara.
+        template <typename Game, typename OS>
+        void changeScene(std::unique_ptr<GameWorld<Game, OS>>& world, const std::string& name, std::unique_ptr<RenderSession>& rendering,
+                         RenderBackends<Game, OS>& backends, OS& platform, Input::InputState& input,
+                         Render::RenderLinks& links, const Settings& settings, const Core::RunState& running)
+        {
+            const auto refuse = [&world, &name](const std::exception& error)
+            {
+                const std::string message = "scéna " + name + " nejde načíst, zůstává dosavadní: " + error.what();
+                Core::Log::error("import: %s", message.c_str());
+                world->logic.renderingChanged(false, message);
+            };
+
+            std::unique_ptr<GameWorld<Game, OS>> next;
+            try
+            {
+                std::unique_ptr<Game> opened = std::as_const(world->game).openScene(name);
+                if (!opened)
+                {
+                    throw std::runtime_error("hra ji nezna");
+                }
+                next = std::make_unique<GameWorld<Game, OS>>(std::move(opened), input, settings);
+                next->prepare(platform, settings, world->logic.lastPublishedTime(), []() {});
+            }
+            catch (const std::exception& error)
+            {
+                refuse(error);
+                return;
+            }
+            if (!running.isRunning())
+            {
+                return;
+            }
+
+            rendering->stopAndJoin();
+            if (rendering->failed())
+            {
+                return;
+            }
+            if (rendering->deviceLost())
+            {
+                // nejdriv se musi vzpamatovat karta; obnovi ji smycka logiky
+                refuse(std::runtime_error("karta mezitím přestala odpovídat, zkus to znovu"));
+                return;
+            }
+            rendering.reset();
+            links.frameRates.get_write_buffer() = {};
+            links.frameRates.publish();
+
+            const auto show = [&links](const GameWorld<Game, OS>& shown)
+            {
+                links.fpsFont = shown.font;
+                links.console.font = shown.font;
+            };
+            try
+            {
+                show(*next);
+                rendering = backends.start(next->surroundings(platform, links, settings));
+                rendering->waitUntilReady();
+                next->logic.renderingStarted(rendering->rendering());
+            }
+            catch (const std::exception& error)
+            {
+                rendering.reset();
+                show(*world);
+                restartRendering(rendering, backends, world->surroundings(platform, links, settings), world->logic, running);
+                refuse(error);
+                return;
+            }
+            catch (...)
+            {
+                rendering.reset();   // kresli z next, musi skoncit driv
+                throw;
+            }
+            // Od ted se kresli z nove hry, patri proto volajicimu; stara zanikne na konci.
+            // Kod hry v takeConsole smi vyhodit vyjimku.
+            std::swap(world, next);
+            world->logic.takeConsole(next->logic);
+            const std::string message = "načtená scéna " + name;
+            Core::Log::info("import: %s", message.c_str());
+            world->logic.renderingChanged(true, message);
+        }
+
         // Karta prestala odpovidat a vykreslovani skoncilo: spusti ho znovu se
         // stejnym backendem i nastavenim, stav hry zustava. Kdyz to nejde ani po
         // nekolika pokusech nebo se karta ztraci porad dokola, vyhodi vyjimku: jiny
@@ -123,33 +242,11 @@ namespace GLibpp::Host
             Core::Log::warning("vykreslovani: karta prestala odpovidat, spousti se znovu");
             surroundings.links.frameRates.get_write_buffer() = {};
             surroundings.links.frameRates.publish();
-            for (uint32_t attempt = 1; running.isRunning(); ++attempt)
+            restartRendering(rendering, backends, surroundings, logic, running);
+            if (rendering)
             {
-                logic.renderingRestarted();
-                bool started = false;
-                try
-                {
-                    rendering = backends.start(surroundings);
-                    rendering->waitUntilReady();
-                    logic.renderingStarted(rendering->rendering());
-                    started = true;
-                }
-                catch (const std::exception& error)
-                {
-                    rendering.reset();
-                    Core::Log::warning("vykreslovani: pokus %u z %u nevysel: %s", attempt, DeviceRecovery::kAttempts, error.what());
-                    if (attempt == DeviceRecovery::kAttempts)
-                    {
-                        throw;
-                    }
-                }
-                if (started)
-                {
-                    Core::Log::info("vykreslovani: obnoveno, kresli dal");
-                    logic.renderingChanged(true, "karta přestala odpovídat, vykreslování se spustilo znovu");
-                    return;
-                }
-                std::this_thread::sleep_for(DeviceRecovery::kPause);
+                Core::Log::info("vykreslovani: obnoveno, kresli dal");
+                logic.renderingChanged(true, "karta přestala odpovídat, vykreslování se spustilo znovu");
             }
         }
     }
@@ -193,6 +290,9 @@ namespace GLibpp::Host
     //  logika mezi dvema kroky zastavi render vlakno i vlakno streamovani a
     //  spusti nove s jinym backendem (detail::changeRendering). Cas hry pri tom
     //  stoji, stav hry, uloziste assetu, okno a konzole zustavaji.
+    //  Hra se scenami (HasScenes) jde za behu vymenit cela i s assety a stavem
+    //  (prikaz konzole import, detail::changeScene, GameWorld); okno, vstup,
+    //  konzole a nastaveni zustavaji.
     //  Vlakno logiky spousti a zastavuje render vlakno, hlavni vlakno spousti
     //  vlakno logiky a vlakno ovladace (Host::OwnedThread).
     //
@@ -223,8 +323,8 @@ namespace GLibpp::Host
     //
     // Konec: zavreni okna, nebo hra v kroku zavola LogicStep::requestQuit.
     // Smycka logiky dobehne, okno se schova, vykreslovani se zastavi a pocka
-    // se na jeho vlakno (to pred koncem zrusi backend), vlakno logiky skonci
-    // a hlavni vlakno zrusi uloziste assetu a okno. Zavreni okna ho samo
+    // se na jeho vlakno (to pred koncem zrusi backend), vlakno logiky
+    // zrusi uloziste assetu a skonci, hlavni vlakno zrusi okno. Zavreni okna ho samo
     // nezrusi - okno existuje, dokud do nej render vlakno muze kreslit. Kdyz
     // uzivatel v tu chvili okno tahne, ukonceni se dokonci, az ho pusti.
     // Zavreni behem pripravy (Game::setup, vznik backendu) se projevi az po
@@ -292,20 +392,6 @@ namespace GLibpp::Host
         // okno: vznikne tady, vyhodi pri selhani
         OS platform(settings);
 
-        Assets::ResourceManager resources;
-
-        // streamovane textury (Streaming-12): hra rika load / release v kroku
-        // logiky, pracovni vlakno nacita, render vlakno nahrava mezi snimky.
-        // Pracovni vlakno patri k backendu (RenderSession).
-        Render::TextureStreaming textureStreaming(resources,
-            [](const std::string& path) { return OS::loadImage(path); });
-
-        // totez pro site (Streaming-20)
-        Render::MeshStreaming meshStreaming(resources);
-
-        // stav sveta: logika zapisuje, vykreslovani cte
-        Render::LogicSnapshotBuffer<State> states;
-
         // vstup: klavesy a mys zapisuje vlakno okna, volant vlakno ovladace;
         // cte logika
         Input::InputState input;
@@ -350,7 +436,12 @@ namespace GLibpp::Host
         {
             commandFile.emplace(Core::pathFromUtf8(settings.console.commandFile));
         }
+        std::optional<std::string> wantedScene;   // prikaz import; vlakno logiky
         ConsoleLinks consoleLinks;
+        if constexpr (HasScenes<Game>)
+        {
+            consoleLinks.changeScene = [&wantedScene](const std::string& name) { wantedScene = name; };
+        }
         if (commandFile)
         {
             consoleLinks.nextLine = [&commandFile](CommandLine& line) { return commandFile->next(line); };
@@ -485,98 +576,50 @@ namespace GLibpp::Host
         // Vlakno logiky: pripravi hru, rozbehne vykreslovani, krokuje a na
         // konci vykreslovani zase uklidi. Hlavni vlakno mezitim jen pumpuje.
         OwnedThread logicThread(
-            [&game, &input, &textureStreaming, &meshStreaming, &states, &settings]()
+            [&game, &input, &settings]()
             {
-                return std::make_unique<LogicPipeline<Game>>(game, input, textureStreaming, meshStreaming, states,
-                                                             settings.render.drawCommands);
+                return std::make_unique<std::unique_ptr<GameWorld<Game, OS>>>(
+                    std::make_unique<GameWorld<Game, OS>>(game, input, settings));
             },
-            [&platform, &resources, &game, &states, &textureStreaming, &meshStreaming, &settings, &backends, &consoleViews, &consoleFeedback, &consoleLinks,
-             &renderLinks, &renderSettingsChanged, &logicTimes, &running](LogicPipeline<Game>& logic)
+            [&platform, &input, &settings, &backends, &consoleViews, &consoleFeedback, &consoleLinks,
+             &renderLinks, &renderSettingsChanged, &wantedScene, &logicTimes, &running](std::unique_ptr<GameWorld<Game, OS>>& world)
             {
                 OS::setThreadPriority(ThreadPriority::Highest);
 
-                // frekvence kroku: z nastaveni, posledni slovo ma hra v setup
-                float logicHz = settings.logicHz;
-
                 // hra pripravi assety a pocatecni stav; ten je venku driv,
                 // nez render vlakno zacne cist
+                world->prepare(platform, settings, 0.0, [&]()
                 {
-                    // nacitani ze souboru zije jen po dobu setup
-                    // nedostupna pracovni slozka start nezastavi (prazdna
-                    // cesta), hleda se u exe
-                    std::error_code ignored;
-                    const std::filesystem::path workingDirectory = std::filesystem::current_path(ignored);
-                    Assets::AssetLoader assetLoader(resources,
-                        [](const std::string& path) { return OS::loadImage(path); },
-                        Assets::AssetLoader::defaultSearchDirectories(workingDirectory, OS::executableDirectory()),
-                        [](const Assets::FontRequest& request) { return OS::loadFont(request); });
-                    // pracovni vlakna ziji jen po dobu setup
-                    Core::TaskSystem tasks(settings.workerThreads > 0 ? settings.workerThreads : OS::physicalCoreCount(),
-                        []() { OS::setThreadPriority(ThreadPriority::BelowNormal); });
-                    SetupContext setupContext{
-                        .resources = resources,
-                        .width = platform.clientWidth(),
-                        .height = platform.clientHeight(),
-                        .assets = assetLoader,
-                        .tasks = tasks,
-                        .logicHz = logicHz,
+                    renderLinks.fpsFont = world->font;
+                    if (!settings.console.enabled)
+                    {
+                        return;
+                    }
+                    consoleViews = std::make_unique<Render::ConsoleViewBuffer>();
+                    world->logic.enableConsole(*consoleViews, settings.console.key, consoleLinks);
+                    renderLinks.console = Render::ConsoleSource{
+                        .views = consoleViews.get(),
+                        .font = world->font,
+                        .height = std::clamp(settings.console.height, 0.0f, 1.0f),
+                        .feedback = &consoleFeedback,
                     };
-                    if (settings.console.enabled || settings.fpsCounter)
-                    {
-                        renderLinks.fpsFont = assetLoader.font(settings.console.font);
-                        if (!renderLinks.fpsFont)
-                        {
-                            throw std::runtime_error("konzole a pocitadlo snimku: pismo '" + settings.console.font.family + "' nejde pouzit");
-                        }
-                    }
-                    if (settings.console.enabled)
-                    {
-                        consoleViews = std::make_unique<Render::ConsoleViewBuffer>();
-                        logic.enableConsole(*consoleViews, settings.console.key, consoleLinks);
-                        renderLinks.console = Render::ConsoleSource{
-                            .views = consoleViews.get(),
-                            .font = renderLinks.fpsFont,
-                            .height = std::clamp(settings.console.height, 0.0f, 1.0f),
-                            .feedback = &consoleFeedback,
-                        };
-                    }
-                    logic.start(setupContext);
-                    logicHz = setupContext.logicHz;
-                }
-
-                // Vyjimka, ne assert: cislo muze prijit z konfigurace nebo z
-                // dat hry a s neplatnym nejde beh vubec zacit.
-                if (!std::isfinite(logicHz) || logicHz <= 0.0f)
-                {
-                    throw std::runtime_error("frekvence logiky musi byt kladne konecne cislo, je " + std::to_string(logicHz));
-                }
+                });
 
                 // Vykreslovani zije cele na svem vlakne: Renderer (backend,
                 // targety) tam vznikne, nahraje si assety, kresli a nakonec
                 // zanikne. Sem se vraci jen zprava "pripraveno / selhalo".
-                const RenderSurroundings<Game, OS> surroundings{
-                    .platform = platform,
-                    .resources = resources,
-                    .game = game,
-                    .states = states,
-                    .textures = textureStreaming,
-                    .meshes = meshStreaming,
-                    .links = renderLinks,
-                    .settings = settings,
-                    .logicHz = logicHz,
-                };
                 Render::RenderSettings usedRender = settings.render;   // s cim se opravdu kresli
-                std::unique_ptr<RenderSession> rendering = backends.start(surroundings);
+                std::unique_ptr<RenderSession> rendering = backends.start(world->surroundings(platform, renderLinks, settings));
 
                 // pocka, az je vykreslovani pripravene; kdyz se backend
                 // nepodarilo vytvorit, vyhodi tu jeho vyjimku. Ceka vlakno
                 // logiky - vlakno okna mezitim dal pumpuje zpravy.
                 rendering->waitUntilReady();
-                logic.renderingStarted(rendering->rendering());
+                world->logic.renderingStarted(rendering->rendering());
 
                 // spolecny pocatek s hodinami vykreslovani
                 typename OS::Sleeper sleeper;
-                Core::TimeManager timer(logicHz, true);
+                std::optional<Core::TimeManager> timer(std::in_place, world->logicHz, true);
 
                 // telemetrie logiky (Telemetrie-2) - zapina ji tentyz prepinac
                 // jako telemetrii snimku; zasek = krok delsi nez telemetrySpikeMs,
@@ -590,7 +633,7 @@ namespace GLibpp::Host
                     const bool writesCsv = !settings.render.telemetryCsv.empty() || !settings.render.telemetryFolder.empty();
                     Core::LogicTelemetry::Config config;
                     config.spikeMs = settings.render.telemetrySpikeMs;
-                    config.lateSpikeMs = reserveSteps * 1000.0 / logicHz;
+                    config.lateSpikeMs = reserveSteps * 1000.0 / world->logicHz;
                     config.historyFrames = writesCsv ? detail::kLogicTelemetryHistorySteps : 0;
                     logicTelemetry.emplace(config);
                 };
@@ -625,29 +668,54 @@ namespace GLibpp::Host
                         // pevny krok: probehne tolikrat, kolik kroku od minula
                         // ubehlo; tickTime je logicky cas kroku (nasobek delky
                         // kroku), ne okamzik vypoctu
-                        timer.tickAndDispatchAction([&](double dt, double tickTime)
+                        timer->tickAndDispatchAction([&](double dt, double tickTime)
                         {
-                            const double begin = timer.sinceStart();
+                            const double begin = timer->sinceStart();
                             if (!logicTelemetry) [[likely]]
                             {
-                                logic.step(dt, tickTime);
-                                logicTimes.add(begin, timer.sinceStart());
+                                world->logic.step(dt, tickTime);
+                                logicTimes.add(begin, timer->sinceStart());
                                 return;
                             }
                             logicTelemetry->beginFrame(begin, Core::telemetryLateMs(begin, tickTime));
-                            logic.step(dt, tickTime, [&](Core::LogicPhase phase) noexcept
+                            world->logic.step(dt, tickTime, [&](Core::LogicPhase phase) noexcept
                             {
-                                logicTelemetry->endPhase(phase, timer.sinceStart());
+                                logicTelemetry->endPhase(phase, timer->sinceStart());
                             });
-                            const double end = timer.sinceStart();
+                            const double end = timer->sinceStart();
                             logicTelemetry->endFrame(end, logicStepIndex++);
                             logicTimes.add(begin, end);
                             Core::reportTelemetry(*logicTelemetry, "telemetrie logiky", "zasek kroku", "kroku");
                         });
 
-                        if (logic.quitRequested() || rendering->failed())
+                        if (world->logic.quitRequested() || rendering->failed())
                         {
                             running.stop();
+                        }
+
+                        if (wantedScene && running.isRunning()) [[unlikely]]
+                        {
+                            const std::string scene = *std::exchange(wantedScene, std::nullopt);
+                            if constexpr (HasScenes<Game>)
+                            {
+                                const float hzBefore = world->logicHz;
+                                detail::changeScene(world, scene, rendering, backends, platform, input, renderLinks, settings, running);
+                                if (world->logicHz != hzBefore)
+                                {
+                                    timer.emplace(world->logicHz, true);
+                                    if (logicTelemetry)   // meze zaseku jsou podle delky kroku
+                                    {
+                                        stopLogicTelemetry();
+                                        startLogicTelemetry();
+                                    }
+                                }
+                            }
+                            if (!rendering)
+                            {
+                                break;   // behem navratu nekdo zavrel okno
+                            }
+                            input.mouse.dropMotion();
+                            timer->reset();   // doba nacitani neni cas hry
                         }
 
                         const bool renderingChanges = renderSettingsChanged || backends.changeRequested();
@@ -660,7 +728,7 @@ namespace GLibpp::Host
                                 settings.render.telemetryFolder = Core::pathToUtf8(
                                     OS::executableDirectory() / Core::pathFromUtf8(settings.console.telemetryFolder));
                             }
-                            detail::changeRendering(rendering, backends, surroundings, logic, settings.render, usedRender);
+                            detail::changeRendering(rendering, backends, world->surroundings(platform, renderLinks, settings), world->logic, settings.render, usedRender);
                             if (usedRender.telemetry && !logicTelemetry)
                             {
                                 startLogicTelemetry();
@@ -669,19 +737,19 @@ namespace GLibpp::Host
                             {
                                 stopLogicTelemetry();
                             }
-                            timer.reset();   // doba vymeny neni cas hry
+                            timer->reset();   // doba vymeny neni cas hry
                         }
                         else if (rendering->deviceLost() && running.isRunning()) [[unlikely]]
                         {
-                            detail::recoverRendering(rendering, backends, surroundings, logic, recovery, running);
-                            timer.reset();
+                            detail::recoverRendering(rendering, backends, world->surroundings(platform, renderLinks, settings), world->logic, recovery, running);
+                            timer->reset();
                             if (!rendering)
                             {
                                 break;   // behem obnovy nekdo zavrel okno
                             }
                         }
 
-                        timer.waitUntilNextStep(sleeper);
+                        timer->waitUntilNextStep(sleeper);
                     }
                 }
                 catch (...)

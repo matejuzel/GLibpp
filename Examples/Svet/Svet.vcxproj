@@ -33,6 +33,7 @@
     <ClInclude Include="src\Terrain.h" />
     <ClInclude Include="src\TerrainDetails.h" />
     <ClInclude Include="src\TileMesh.h" />
+    <ClInclude Include="src\SceneList.h" />
     <ClInclude Include="src\MeshSplit.h" />
     <ClInclude Include="src\VertexEarthCurvature.h" />
     <ClInclude Include="src\VertexParticles.h" />

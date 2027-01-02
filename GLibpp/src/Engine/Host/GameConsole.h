@@ -148,6 +148,10 @@ namespace GLibpp::Host
         Render::RenderSettings* render = nullptr;
         std::function<void()> changeRender;
 
+        // Nacteni jine sceny po tomto kroku (import, HasScenes); prazdne = hra to neumi.
+        // I vysledek teto vymeny prijde pres renderingChanged.
+        std::function<void(const std::string& name)> changeScene;
+
         std::atomic<bool>* splitView = nullptr;
         std::atomic<bool>* fpsCounter = nullptr;
 
@@ -236,6 +240,7 @@ namespace GLibpp::Host
         uint32_t lastMeasurement = 0;       // cislo posledniho spusteneho mereni
         std::deque<std::string> log;        // posledni varovani a chyby (show log)
         bool quit = false;
+        bool shortcutsLoaded = false;
         bool openBefore = false;
         bool renderingChanges = false;
 
@@ -306,6 +311,14 @@ namespace GLibpp::Host
             addShortcutCommands();
             addRenderingCommands();
             addMeasuringCommands();
+            if (links.changeScene)
+            {
+                table.add({
+                    .name = "import",
+                    .parameters = "<scéna>",
+                    .description = "načte jinou scénu místo této; neuložené změny zmizí. Jméno z nabídky, nebo cesta",
+                }, [this](World&, const CommandArguments& arguments, CommandOutput& out) { importScene(arguments, out); });
+            }
             if (links.copyText)
             {
                 table.add({
@@ -797,6 +810,19 @@ namespace GLibpp::Host
                 waitForRendering();
             }
             return true;
+        }
+
+        void importScene(const CommandArguments& arguments, CommandOutput& out)
+        {
+            if (arguments.count() != 1)
+            {
+                out.fail("čekám: <scéna>, nabídka se ukáže při psaní");
+                return;
+            }
+            const std::string name(arguments.text(0));
+            window.print("načítám " + name + ", obraz mezitím stojí");
+            links.changeScene(name);
+            waitForRendering();
         }
 
         void waitForRendering() noexcept
@@ -1319,14 +1345,30 @@ namespace GLibpp::Host
         GameConsole(const GameConsole&) = delete;
         GameConsole& operator=(const GameConsole&) = delete;
 
-        // Sem hra prida sve prikazy (jen pri startu, pred begin).
+        // Hra se vymenila: zapomene jeji prikazy a vychozi hodnoty. Zkratky, vypis,
+        // historie a rozdelane radky zustanou. Potom zase commands a begin.
+        void forgetGame()
+        {
+            table = {};
+            startValues.clear();
+            addOwnCommands();
+        }
+
+        // Nabidka prikazu import.
+        void offerScenes(std::vector<std::string> names)
+        {
+            table.setChoices("import", std::move(names));
+        }
+
+        // Sem hra prida sve prikazy (pred begin).
         CommandTable<World>& commands() noexcept
         {
             return table;
         }
 
-        // Jednou, az hra pridala prikazy a world ma pocatecni stav: zapamatuje
-        // si vychozi hodnoty (reset) a nacte ulozene zkratky.
+        // Jednou za hru, az pridala prikazy a world ma pocatecni stav: zapamatuje
+        // si vychozi hodnoty (reset). Poprve nacte ulozene zkratky, po vymene hry
+        // vrati ty, ktere platily.
         void begin(World& world)
         {
             std::vector<std::string> names;
@@ -1338,7 +1380,18 @@ namespace GLibpp::Host
             table.setChoices("copy", names);
             names.insert(names.begin(), "all");
             table.setChoices("reset", names);
-            loadShortcuts();
+            if (!std::exchange(shortcutsLoaded, true))
+            {
+                loadShortcuts();
+                return;
+            }
+            for (const Shortcut& alias : std::exchange(aliases, {}))
+            {
+                if (!addAlias(alias.name, alias.commands))
+                {
+                    Core::Log::warning("konzole: alias %s tu nejde pouzit, jmeno uz patri prikazu", alias.name.c_str());
+                }
+            }
         }
 
         const Console& console() const noexcept

@@ -9,8 +9,8 @@
 #include "Telemetry.h"
 
 #include <cassert>
+#include <memory>
 #include <new>
-#include <optional>
 #include <stdexcept>
 #include <utility>
 
@@ -52,7 +52,7 @@ namespace GLibpp::Host
         // beh, Simulation se nikdy nekopiruje
         SimulationOf<Game> state{};
 
-        std::optional<GameConsole<SimulationOf<Game>>> console;
+        std::unique_ptr<GameConsole<SimulationOf<Game>>> console;
 
         bool started = false;
         bool quit = false;
@@ -64,6 +64,19 @@ namespace GLibpp::Host
 
         size_t drawCommands;                  // RenderSettings::drawCommands
         Render::RenderingInfo rendering;      // cim se kresli; prazdne, dokud se nezacalo
+
+        void beginConsole()
+        {
+            if constexpr (HasCommands<Game>)
+            {
+                std::as_const(game).registerCommands(console->commands());
+            }
+            if constexpr (HasScenes<Game>)
+            {
+                console->offerScenes(std::as_const(game).sceneNames());
+            }
+            console->begin(state);
+        }
 
         void publish(double tickTime)
         {
@@ -127,29 +140,36 @@ namespace GLibpp::Host
         void enableConsole(Render::ConsoleViewBuffer& views, Input::KeyMap toggleKey, ConsoleLinks links = {})
         {
             assert(!started && "enableConsole az po start");
-            console.emplace(views, toggleKey, std::move(links));
+            console = std::make_unique<GameConsole<SimulationOf<Game>>>(views, toggleKey, std::move(links));
+        }
+
+        // Prevezme konzoli od hry, kterou tahle nahradila: vypis, historie, zkratky i
+        // rozdelane radky zustanou, prikazy a vychozi hodnoty jsou nove. Az po start().
+        void takeConsole(LogicPipeline& previous)
+        {
+            assert(started && "takeConsole az po start");
+            console = std::move(previous.console);
+            if (console)
+            {
+                console->forgetGame();
+                beginConsole();
+                console->renderingRestarted();
+            }
         }
 
         // Hra zaregistruje assety a pripravi pocatecni stav (Game::setup); ten
-        // se hned publikuje s casem 0. Vola se prave jednou, pred prvnim
+        // se hned publikuje s casem time (0, za behu cas posledniho kroku). Vola se prave jednou, pred prvnim
         // step() a DRIV, nez vykreslovani zacne cist - prvni snimek tak uz
         // dostane stav s platnymi handly, ne vychozi stav hry.
-        void start(SetupContext& context)
+        void start(SetupContext& context, double time = 0.0)
         {
             assert(!started && "start se vola prave jednou");
             started = true;
 
             game.setup(context, state);
-            if constexpr (HasCommands<Game>)
-            {
-                if (console)
-                {
-                    std::as_const(game).registerCommands(console->commands());
-                }
-            }
             try
             {
-                publish(0.0);
+                publish(time);
             }
             catch (const std::bad_alloc&)
             {
@@ -157,8 +177,14 @@ namespace GLibpp::Host
             }
             if (console)
             {
-                console->begin(state);
+                beginConsole();
             }
+        }
+
+        // cas naposledy publikovaneho stavu
+        double lastPublishedTime() const noexcept
+        {
+            return publishedTime;
         }
 
         // Jeden pevny krok delky dt sekund s logickym casem tickTime (sekundy
