@@ -7,6 +7,7 @@
 #include "Renderer.h"
 #include "ResourceManager.h"
 #include "TextureStreaming.h"
+#include "MeshStreaming.h"
 
 #include <algorithm>
 #include <atomic>
@@ -24,16 +25,17 @@ namespace GLibpp::Host
     namespace detail
     {
 
-        // Pracovni vlakno streamovani textur (Render::TextureStreamer::workOne):
+        // Pracovni vlakno streamovani textur nebo siti (workOne u Render::TextureStreamer
+        // a Render::MeshStreamer):
         // cte a dekoduje soubory a stavi filtracni urovne, takze logika ani
         // vykreslovani na disk necekaji. Nizka priorita. Vlakno vznikne s
         // objektem a v destruktoru se zastavi a pripoji - i kdyz Host::run
         // opousti vyjimka. Spi, kdyz neni prace; workOne nikdy nevyhodi.
-        template <typename Backend, typename OS>
-        class TextureStreamingWorker
+        template <typename Streamer, typename OS>
+        class StreamingWorker
         {
         public:
-            explicit TextureStreamingWorker(Render::TextureStreamer<Backend>& streaming)
+            explicit StreamingWorker(Streamer& streaming)
                 : streaming(streaming)
                 , thread([this]()
                   {
@@ -49,18 +51,18 @@ namespace GLibpp::Host
             {
             }
 
-            ~TextureStreamingWorker()
+            ~StreamingWorker()
             {
                 stopRequested.store(true, std::memory_order_release);
                 streaming.wake();
                 thread.join();
             }
 
-            TextureStreamingWorker(const TextureStreamingWorker&) = delete;
-            TextureStreamingWorker& operator=(const TextureStreamingWorker&) = delete;
+            StreamingWorker(const StreamingWorker&) = delete;
+            StreamingWorker& operator=(const StreamingWorker&) = delete;
 
         private:
-            Render::TextureStreamer<Backend>& streaming;
+            Streamer& streaming;
             std::atomic<bool> stopRequested{ false };
             std::thread thread;   // posledni clen: vznika az po ostatnich
         };
@@ -76,6 +78,7 @@ namespace GLibpp::Host
         const Game& game;
         Render::LogicSnapshotBuffer<typename Game::State>& states;
         Render::TextureStreaming& textures;
+        Render::MeshStreaming& meshes;
         Render::RenderLinks& links;
         const Settings& settings;
         float logicHz;
@@ -119,7 +122,9 @@ namespace GLibpp::Host
 
         // poradi clenu = poradi vzniku; vlakna zaniknou driv nez to, na co sahaji
         Render::TextureStreamer<Backend> streamer;
-        detail::TextureStreamingWorker<Backend, OS> streamingWorker;
+        detail::StreamingWorker<Render::TextureStreamer<Backend>, OS> streamingWorker;
+        Render::MeshStreamer<Backend> meshStreamer;
+        detail::StreamingWorker<Render::MeshStreamer<Backend>, OS> meshWorker;
         Render::RenderLoopControl<Backend> control;
         Render::RenderingInfo info;   // pise vlakno vykreslovani, nez ohlasi "pripraveno"
         OwnedThread thread;
@@ -132,6 +137,8 @@ namespace GLibpp::Host
                        std::function<Presenter()> createPresenter)
             : streamer(surroundings.textures)
             , streamingWorker(streamer)
+            , meshStreamer(surroundings.meshes)
+            , meshWorker(meshStreamer)
             , control(surroundings.links)
             , thread(
                 [this, surroundings, renderSettings = surroundings.settings.render, backendAutomatic,
@@ -139,6 +146,7 @@ namespace GLibpp::Host
                 {
                     OS::setThreadPriority(ThreadPriority::AboveNormal);
                     control.textureStreamer = &streamer;
+                    control.meshStreamer = &meshStreamer;
                     Render::RunNames names{
                         .appName = surroundings.settings.title,
                         .backendAutomatic = backendAutomatic,

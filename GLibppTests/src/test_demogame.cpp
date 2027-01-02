@@ -375,6 +375,7 @@ namespace
         const FogMode start = scene.fog;
         Assets::ResourceManager noAssets;
         Render::TextureStreaming streaming(noAssets, {});
+        Render::MeshStreaming meshStreaming{ noAssets };
         Input::InputState input;
         std::string seen;
         for (int press = 0; press < 3; ++press)
@@ -383,7 +384,7 @@ namespace
             {
                 input.keyboard.setKeyState(Input::KeyMap::KEY_F, down);
                 input.keyboard.update();
-                Host::LogicStep step(1.0f / 60.0f, input, streaming);
+                Host::LogicStep step(1.0f / 60.0f, input, streaming, meshStreaming);
                 game.update(scene, step);
                 if (!down)
                 {
@@ -562,6 +563,7 @@ namespace
         scene.camera = demoCamera();
         Assets::ResourceManager noAssets;
         Render::TextureStreaming streaming(noAssets, {});
+        Render::MeshStreaming meshStreaming{ noAssets };
         Input::InputState input;
         size_t shownSize = 0;
         std::string seen;
@@ -585,7 +587,7 @@ namespace
             {
                 input.keyboard.setKeyState(Input::KeyMap::KEY_P, down);
                 input.keyboard.update();
-                Host::LogicStep step(1.0f / 60.0f, input, streaming);
+                Host::LogicStep step(1.0f / 60.0f, input, streaming, meshStreaming);
                 game.update(scene, step);
             }
         }
@@ -722,6 +724,7 @@ namespace
         Input::InputState input;
         Assets::ResourceManager noAssets;
         Render::TextureStreaming streaming{ noAssets, {} };
+        Render::MeshStreaming meshStreaming{ noAssets };
 
         explicit LookRig(bool locked = true)
         {
@@ -736,7 +739,7 @@ namespace
             input.mouse.addMotion(motionX, motionY);
             input.keyboard.update();
             input.mouse.update();
-            Host::LogicStep s(1.0f / 60.0f, input, streaming);
+            Host::LogicStep s(1.0f / 60.0f, input, streaming, meshStreaming);
             game.update(*scene, s);
         }
 
@@ -896,17 +899,18 @@ namespace
         // krok dema streamovane textury nepouziva - streaming bez nacitani
         Assets::ResourceManager noAssets;
         Render::TextureStreaming streaming(noAssets, {});
+        Render::MeshStreaming meshStreaming{ noAssets };
 
         Input::InputState idle;
         idle.keyboard.update();
-        Host::LogicStep idleStep(dt, idle, streaming);
+        Host::LogicStep idleStep(dt, idle, streaming, meshStreaming);
         game.update(*still, idleStep);
         check(!idleStep.quitRequested(), "krok dema: bez ESC o ukonceni nezada");
 
         Input::InputState throttle;
         throttle.keyboard.setKeyState(Input::KeyMap::KEY_UP, true);
         throttle.keyboard.update();
-        Host::LogicStep throttleStep(dt, throttle, streaming);
+        Host::LogicStep throttleStep(dt, throttle, streaming, meshStreaming);
         game.update(*driven, throttleStep);
         check(driven->car.model.getSpeed() > still->car.model.getSpeed(), "krok dema: sipka nahoru zrychluje");
         check(!throttleStep.quitRequested(), "krok dema: plyn o ukonceni nezada");
@@ -916,7 +920,7 @@ namespace
         {
             constexpr float fast = 1.0f / 1000.0f;
             auto forward = std::make_unique<Scene>();
-            Host::LogicStep fastThrottle(fast, throttle, streaming);
+            Host::LogicStep fastThrottle(fast, throttle, streaming, meshStreaming);
             game.update(*forward, fastThrottle);
             check(forward->car.model.getSpeed() > 0.0f, "krok dema: plyn rozjede auto i pri 1000 Hz logiky");
 
@@ -924,7 +928,7 @@ namespace
             reverse.keyboard.setKeyState(Input::KeyMap::KEY_DOWN, true);
             reverse.keyboard.update();
             auto backward = std::make_unique<Scene>();
-            Host::LogicStep fastReverse(fast, reverse, streaming);
+            Host::LogicStep fastReverse(fast, reverse, streaming, meshStreaming);
             game.update(*backward, fastReverse);
             check(backward->car.model.getSpeed() < 0.0f, "krok dema: sipka dolu rozjede couvani i pri 1000 Hz logiky");
         }
@@ -932,7 +936,7 @@ namespace
         Input::InputState escape;
         escape.keyboard.setKeyState(Input::KeyMap::KEY_ESC, true);
         escape.keyboard.update();
-        Host::LogicStep escapeStep(dt, escape, streaming);
+        Host::LogicStep escapeStep(dt, escape, streaming, meshStreaming);
         game.update(*still, escapeStep);
         check(escapeStep.quitRequested(), "krok dema: ESC pozada o ukonceni");
     }

@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -84,6 +85,47 @@ namespace GLibpp::Assets
             }
             meshBoundsByIndex[added.index] = bounds;
             return added;
+        }
+
+        // Misto pro STREAMOVANOU sit (backlog Streaming-20): handle, jehoz obsah se za behu
+        // nahrava a uvolnuje (Render::MeshStreaming - hra rekne load / release v kroku logiky).
+        // Dokud obsah neni v backendu, nekresli se nic. source sit vyrobi, treba ze souboru;
+        // vola ho jen pracovni vlakno, i opakovane, a selhani hlasi vyjimkou. bounds je obalka
+        // vseho, co source muze dat, v souradnicich meshe: mimo zaber se misto nekresli.
+        // Jen pred freeze; kanonicka data mista jsou prazdna (meshGet).
+        using MeshSource = std::function<Geometry::MeshData()>;
+
+        MeshHandle meshRegisterStreamed(const Geometry::MeshBounds& bounds, MeshSource source)
+        {
+            if (rejected(isFrozen(), Misuse::AfterFreeze, "meshRegisterStreamed"))
+            {
+                return MESH_HANDLE_INVALID;
+            }
+            if (rejected(!source, Misuse::MissingMeshSource, "meshRegisterStreamed"))
+            {
+                return MESH_HANDLE_INVALID;
+            }
+            const MeshHandle slot = meshRegister(Geometry::MeshData{});
+            meshBoundsByIndex[slot.index] = bounds;
+            if (meshSources.size() <= slot.index)
+            {
+                meshSources.resize(size_t(slot.index) + 1);
+            }
+            meshSources[slot.index] = std::move(source);
+            return slot;
+        }
+
+        // je h platne misto pro streamovanou sit?
+        bool meshIsStreamed(MeshHandle h) const noexcept
+        {
+            return h.index < meshSources.size() && meshSources[h.index] && meshes.isValid(h);
+        }
+
+        // Zdroj site mista; h musi byt misto (meshIsStreamed). Po freeze se nemeni, smi ho
+        // cist pracovni vlakno streamovani.
+        const MeshSource& meshSource(MeshHandle h) const noexcept
+        {
+            return meshSources[h.index];
         }
 
         // Obalka meshe v jeho lokalnich souradnicich (spocitana pri registraci)
@@ -489,6 +531,7 @@ namespace GLibpp::Assets
             InvalidStaticInstance,
             BakedMeshChanged,
             InvalidFont,
+            MissingMeshSource,
         };
 
         static constexpr uint32_t kNoTint = 0xFFFFFFFFu;
@@ -595,6 +638,7 @@ namespace GLibpp::Assets
                 "instance staticke sady ma cizi mesh nebo material",
                 "zmena meshe zapeceneho ve staticke sade",
                 "neplatna data pisma (obrazek, poradi znaku, vyska radku nebo chybejici otaznik)",
+                "streamovana sit bez zdroje",
             };
             const uint32_t bit = 1u << static_cast<uint32_t>(kind);
             if ((reported.fetch_or(bit, std::memory_order_relaxed) & bit) == 0)
@@ -608,6 +652,7 @@ namespace GLibpp::Assets
 
         Core::StableRegistry<Geometry::MeshData> meshes;
         std::vector<Geometry::MeshBounds> meshBoundsByIndex;   // podle indexu handlu meshe
+        std::vector<MeshSource> meshSources;                   // totez; prazdny = bezny mesh
         Core::StableRegistry<TextureData> textures;
         Core::StableRegistry<Material> materials;
         Core::StableRegistry<StaticSet> staticSets;

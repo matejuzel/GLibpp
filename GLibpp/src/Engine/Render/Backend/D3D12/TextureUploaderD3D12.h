@@ -2,11 +2,10 @@
 
 #include "CommandQueueD3D12.h"
 #include "D3D12Api.h"
-#include "MipmapsD3D12.h"
 #include "PreparedTexture.h"
-#include "ResourceViewsD3D12.h"
 #include "TextureD3D12.h"
 #include "TextureUpload.h"
+#include "UploadQueueD3D12.h"
 
 #include <exception>
 #include <memory>
@@ -39,9 +38,10 @@ namespace GLibpp::Render
         }
     };
 
-    // Nahravac textur pro BackendD3D12 (backlog Streaming-19). Ma vlastni frontu
-    // prikazu: kopii stovek MB a vyrobu zmensenych urovni dela karta soubezne s
-    // kreslenim a ceka na ni pracovni vlakno, ne render.
+    // Nahravac textur pro BackendD3D12 (backlog Streaming-19). Kopii stovek MB
+    // dela karta soubezne s kreslenim frontou, ktera nic jineho neumi
+    // (UploadQueueD3D12), a ceka na ni pracovni vlakno, ne render. Zmensene urovne
+    // spocital uz procesor (prepareTexture).
     //
     // Context je vlastni spojeni, zarizeni ale tentyz objekt jako v backendu:
     // Direct3D 12 ma pro jednu kartu v procesu jen jedno. BackendD3D12::textureAttach
@@ -52,9 +52,8 @@ namespace GLibpp::Render
         struct Connection
         {
             Context context;
-            ResourceViewsD3D12 views{ context.device() };
-            CommandQueueD3D12 commands{ context.device(), D3D12_COMMAND_LIST_TYPE_COMPUTE };
-            MipmapsD3D12 mipmaps{ context.device() };
+            std::shared_ptr<UploadQueueD3D12> queue = UploadQueueD3D12::of(context.device());
+            CommandQueueD3D12 commands{ context.device(), queue->onCard(), L"nahravani textur" };
         };
         std::unique_ptr<Connection> connection;
 
@@ -70,7 +69,7 @@ namespace GLibpp::Render
             StagedTextureD3D12 staged;
             try
             {
-                staged.content = upload(texture.data);
+                staged.content = upload(texture);
             }
             catch (const std::exception& error)
             {
@@ -85,9 +84,9 @@ namespace GLibpp::Render
 
     private:
 
-        TextureContentD3D12 upload(const Assets::TextureData& data)
+        TextureContentD3D12 upload(const PreparedTexture& texture)
         {
-            if (!data.isValid())
+            if (!texture.data.isValid())
             {
                 throw std::runtime_error("neplatna data textury");
             }
@@ -96,7 +95,9 @@ namespace GLibpp::Render
                 connection = std::make_unique<Connection>();
             }
             Connection& card = *connection;
-            return TextureContentD3D12(card.context.device(), card.commands, card.views, card.mipmaps, data, TextureUploadD3D12::InParts);
+            const uint64_t pixels = uint64_t(texture.data.width) * texture.data.height * sizeof(uint32_t);
+            verifyVideoMemoryD3D12(card.context, pixels + pixels / 3, textureUploadText(texture.data));   // i se zmensenymi urovnemi
+            return TextureContentD3D12(card.context.device(), card.commands, texture);
         }
 
         void explain(StagedTextureD3D12& staged, const char* reason) noexcept

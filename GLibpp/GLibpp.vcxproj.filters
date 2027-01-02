@@ -266,6 +266,12 @@
     <ClInclude Include="src\Engine\Render\Backend\D3D12\TextureUploaderD3D12.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\D3D12</Filter>
     </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\D3D12\MeshUploaderD3D12.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\D3D12</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\Backend\D3D12\UploadQueueD3D12.h">
+      <Filter>Zdrojové soubory\Engine\Render\Backend\D3D12</Filter>
+    </ClInclude>
     <ClInclude Include="src\Engine\Render\Backend\D3D12\TriangleCounterD3D12.h">
       <Filter>Zdrojové soubory\Engine\Render\Backend\D3D12</Filter>
     </ClInclude>
@@ -465,6 +471,9 @@
       <Filter>Zdrojové soubory\Engine\Render</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Render\TextureStreaming.h">
+      <Filter>Zdrojové soubory\Engine\Render</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Engine\Render\MeshStreaming.h">
       <Filter>Zdrojové soubory\Engine\Render</Filter>
     </ClInclude>
     <ClInclude Include="src\Engine\Render\TextureUpload.h">

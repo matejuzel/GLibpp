@@ -16,6 +16,7 @@
 #include "SpscQueue.h"
 #include "ResourceManager.h"
 #include "TextureStreaming.h"
+#include "MeshStreaming.h"
 #include "GuardedBackendDIB.h"
 #include "Contract.h"
 #include "MeshFactory.h"
@@ -714,6 +715,294 @@ namespace GLibppTests
         check(ops[2] == 0, "bez haldy: pusteni mista na render strane nic neuvolni");
     }
 
+    // ---- site (Streaming-20) ----
+
+    // nahrana sit = pocet jejich vrcholu
+    struct FakeMeshUploader
+    {
+        struct Staged
+        {
+            size_t vertices = 0;
+        };
+
+        Staged stage(const GLibpp::Geometry::MeshData& mesh)
+        {
+            if (mesh.positions.size() == 5)
+            {
+                throw std::runtime_error("test: karta sit nevzala");
+            }
+            return Staged{ mesh.positions.size() };
+        }
+    };
+
+    struct MeshBackend
+    {
+        using MeshUploader = FakeMeshUploader;
+
+        struct Call
+        {
+            char kind;   // a = zapojeni, e = uvolneni
+            Assets::MeshHandle slot;
+            size_t vertices;
+        };
+        std::vector<Call> calls;
+        bool failAttach = false;
+
+        bool meshAttach(Assets::MeshHandle slot, FakeMeshUploader::Staged&& staged) noexcept
+        {
+            calls.push_back({ 'a', slot, staged.vertices });
+            return !failAttach;
+        }
+
+        void meshEvict(Assets::MeshHandle slot) noexcept
+        {
+            calls.push_back({ 'e', slot, 0 });
+        }
+    };
+
+    struct BackendWithoutMeshes
+    {
+    };
+
+    GLibpp::Geometry::MeshData pointsOnly(size_t count)
+    {
+        GLibpp::Geometry::MeshData mesh;
+        mesh.positions.assign(count, Vec4(0.0f, 0.0f, 0.0f, 1.0f));
+        return mesh;
+    }
+
+    void testMeshSlots()
+    {
+        Assets::ResourceManager res;
+        GLibpp::Geometry::MeshBounds bounds;
+        bounds.min = Vec4(-1.0f, -2.0f, -3.0f, 1.0f);
+        bounds.max = Vec4(4.0f, 5.0f, 6.0f, 1.0f);
+        bounds.bounded = true;
+        const Assets::MeshHandle plain = res.meshRegister(pointsOnly(3));
+        const Assets::MeshHandle slot = res.meshRegisterStreamed(bounds, []() { return pointsOnly(7); });
+        check(res.meshIsValid(slot) && res.meshIsStreamed(slot) && !res.meshIsStreamed(plain) && !res.meshIsStreamed(Assets::MESH_HANDLE_INVALID),
+            "site: misto je platny handle a pozna se, bezny mesh ne");
+        check(res.meshBounds(slot).bounded && res.meshBounds(slot).max.y == 5.0f && res.meshBounds(slot).min.z == -3.0f,
+            "site: misto ma obalku, kterou rekla hra");
+        check(res.meshGet(slot).positions.empty() && res.meshSource(slot)().positions.size() == 7,
+            "site: misto samo data nema, da je jeho zdroj");
+        Core::ScopedContractAssertsOff off;
+        check(res.meshRegisterStreamed(bounds, {}) == Assets::MESH_HANDLE_INVALID, "site: misto bez zdroje se odmitne");
+        res.freeze();
+        check(res.meshRegisterStreamed(bounds, []() { return pointsOnly(1); }) == Assets::MESH_HANDLE_INVALID,
+            "site: po startu se misto nezaregistruje");
+    }
+
+    void testMeshStreaming()
+    {
+        Assets::ResourceManager res;
+        const Assets::MeshHandle plain = res.meshRegister(pointsOnly(3));
+        size_t vertices = 4;
+        int reads = 0;
+        const Assets::MeshHandle a = res.meshRegisterStreamed({}, [&]()
+        {
+            ++reads;
+            if (vertices == 0)
+            {
+                throw std::runtime_error("soubor neexistuje");
+            }
+            return pointsOnly(vertices);
+        });
+        const Assets::MeshHandle b = res.meshRegisterStreamed({}, []() { return pointsOnly(8); });
+        Render::MeshStreaming streaming(res);
+        Render::MeshStreamer<MeshBackend> streamer(streaming);
+        MeshBackend backend;
+        const auto work = [&streamer]()
+        {
+            while (streamer.workOne()) {}
+        };
+
+        check(streaming.load(a) && streaming.load(a) && streaming.isLoadRequested(a) && !streaming.isLoadRequested(b), "site: load si misto zapamatuje");
+        check(streamer.workOne() && !streamer.workOne() && reads == 1, "site: opakovany load nic neposle");
+        streaming.beginStep(kStep);
+        check(!streaming.isReady(a), "site: dokud ji backend neprevzal, neni pripravena");
+        check(streamer.applyResults(backend, 4) == 1 && backend.calls.size() == 1 && backend.calls[0].kind == 'a'
+              && backend.calls[0].slot == a && backend.calls[0].vertices == 4,
+            "site: nactena sit dojde do backendu pro sve misto");
+        check(!streaming.isReady(a), "site: logika o pripravenosti vi az od dalsiho kroku");
+        streaming.beginStep(kStep);
+        check(streaming.isReady(a) && !streaming.isReady(b), "site: zapojena sit je pripravena");
+
+        // pusteni
+        backend.calls.clear();
+        check(streaming.release(a) && !streaming.isReady(a) && !streaming.isLoadRequested(a), "site: po release hned neni pripravena");
+        work();
+        check(streamer.applyResults(backend, 4) == 0 && backend.calls.size() == 1 && backend.calls[0].kind == 'e' && backend.calls[0].slot == a,
+            "site: pusteni dojde do backendu a mezi zapojeni se nepocita");
+        check(streaming.release(b) && !streamer.workOne(), "site: release mista bez obsahu nic neposle");
+
+        // stara zprava nesmi platit pro novejsi pozadavek
+        streaming.load(a);
+        work();
+        streamer.applyResults(backend, 4);
+        streaming.release(a);
+        streaming.load(a);
+        streaming.beginStep(kStep);
+        check(!streaming.isReady(a), "site: zprava o starsim nacteni neplati pro novejsi pozadavek");
+        work();
+        streamer.applyResults(backend, 4);
+        streaming.beginStep(kStep);
+        check(streaming.isReady(a), "site: po zapojeni novejsiho pripravena je");
+
+        // rozpocet snimku
+        streaming.release(a);
+        streaming.load(a);
+        streaming.load(b);
+        work();
+        backend.calls.clear();
+        check(streamer.applyResults(backend, 1) == 1 && backend.calls.size() == 2 && streamer.applyResults(backend, 1) == 1 && backend.calls.size() == 3,
+            "site: za snimek se zapoji nejvys rozpocet, zbytek pristi snimek");
+        streaming.beginStep(kStep);
+
+        // selhani zdroje: misto prazdne, dalsi pokus po odstupu
+        const auto failOnce = [&](const char* what)
+        {
+            streaming.release(a);
+            streaming.load(a);
+            work();
+            backend.calls.clear();
+            streamer.applyResults(backend, 4);
+            check(!backend.calls.empty() && backend.calls.back().kind == 'e' && backend.calls.back().slot == a, std::string("site: ") + what + " necha misto prazdne");
+            streaming.beginStep(kStep);
+            check(!streaming.isReady(a) && !streaming.isLoadRequested(a) && !streaming.load(a), std::string("site: ") + what + " dojde logice a hned se znovu nezkousi");
+            for (uint32_t i = 0; i < kRetrySteps; ++i)
+            {
+                streaming.beginStep(kStep);
+            }
+        };
+        vertices = 0;
+        failOnce("vyjimka zdroje");
+        vertices = 5;
+        failOnce("selhani nahravace");
+        vertices = 4;
+        backend.failAttach = true;
+        failOnce("odmitnuti backendem");
+        backend.failAttach = false;
+        check(streaming.load(a), "site: po odstupu se misto zase nacita");
+        work();
+        streamer.applyResults(backend, 4);
+        streaming.beginStep(kStep);
+        check(streaming.isReady(a), "site: dalsi pokus se povede");
+
+        // selhani u predchoziho backendu novy nebrzdi
+        streaming.release(a);
+        vertices = 0;
+        streaming.load(a);
+        work();
+        streamer.applyResults(backend, 4);
+        streaming.beginStep(kStep);
+        vertices = 4;
+        check(!streaming.load(a), "site: priprava odstupu pred vymenou backendu");
+        streaming.restart();
+        check(streaming.load(a), "site: po vymene backendu odstup po selhani neplati");
+
+        // jiny backend zacina prazdny
+        streaming.restart();
+        check(!streaming.isReady(a) && streaming.isLoadRequested(a), "site: po vymene backendu neni nic pripravene, prani hry plati");
+        streaming.beginStep(kStep);
+        Render::MeshStreamer<MeshBackend> second(streaming);
+        MeshBackend fresh;
+        while (second.workOne()) {}
+        second.applyResults(fresh, 8);
+        streaming.beginStep(kStep);
+        check(fresh.calls.size() == 2 && streaming.isReady(a) && streaming.isReady(b), "site: novy backend dostane, co hra chtela");
+
+        // zdroj s neplatnymi daty
+        const auto brokenSource = []()
+        {
+            GLibpp::Geometry::MeshData broken = pointsOnly(2);
+            broken.indices = { 0, 1, 9 };
+            return broken;
+        };
+        Assets::ResourceManager brokenResources;
+        const Assets::MeshHandle broken = brokenResources.meshRegisterStreamed({}, brokenSource);
+        Render::MeshStreaming brokenStreaming(brokenResources);
+        Render::MeshStreamer<MeshBackend> brokenStreamer(brokenStreaming);
+        MeshBackend untouched;
+        brokenStreaming.load(broken);
+        brokenStreamer.workOne();
+        brokenStreamer.applyResults(untouched, 4);
+        check(untouched.calls.size() == 1 && untouched.calls[0].kind == 'e', "site: neplatna data se do backendu nedostanou");
+
+        // backend, ktery site nahravat neumi
+        Render::MeshStreaming unsupported(res);
+        Render::MeshStreamer<BackendWithoutMeshes> idle(unsupported);
+        BackendWithoutMeshes nothing;
+        const int readsBefore = reads;
+        check(unsupported.load(a) && idle.workOne() && idle.applyResults(nothing, 4) == 0, "site: backend bez nahravace pozadavek jen odmitne");
+        unsupported.beginStep(kStep);
+        check(!unsupported.isReady(a) && !unsupported.isLoadRequested(a) && reads == readsBefore, "site: a soubor se kvuli nemu necte");
+
+        Core::ScopedContractAssertsOff off;
+        check(!streaming.load(plain) && !streaming.release(plain), "site: bezny mesh neni misto");
+    }
+
+    void testMeshQueueFull()
+    {
+        Assets::ResourceManager res;
+        std::vector<Assets::MeshHandle> slots;
+        for (size_t i = 0; i < Render::MeshStreaming::kQueueCapacity + 1; ++i)
+        {
+            slots.push_back(res.meshRegisterStreamed({}, []() { return pointsOnly(1); }));
+        }
+        Render::MeshStreaming streaming(res);
+        bool accepted = true;
+        for (size_t i = 0; i < Render::MeshStreaming::kQueueCapacity; ++i)
+        {
+            accepted = streaming.load(slots[i]) && accepted;
+        }
+        check(accepted && !streaming.load(slots.back()) && !streaming.isLoadRequested(slots.back()), "site: plna fronta load odmitne a nic nezmeni");
+        Render::MeshStreamer<MeshBackend> streamer(streaming);
+        MeshBackend backend;
+        // logika nestiha prebirat zpravy: zapojeni pocka, zadna zprava se neztrati
+        while (streamer.workOne()) {}
+        streamer.applyResults(backend, 100000);
+        check(streaming.load(slots.back()) && streamer.workOne() && streamer.applyResults(backend, 100000) == 0, "site: s plnou frontou zprav se dalsi sit nezapoji");
+        streaming.beginStep(kStep);
+        check(streamer.applyResults(backend, 100000) == 1, "site: po uvolneni fronty ano");
+        streaming.beginStep(kStep);
+        bool ready = true;
+        for (const Assets::MeshHandle slot : slots)
+        {
+            ready = streaming.isReady(slot) && ready;
+        }
+        check(ready, "site: zadna zprava o zapojeni se neztratila");
+    }
+
+    void testTextureReady()
+    {
+        Assets::ResourceManager res;
+        const TextureHandle slot = res.textureRegisterStreamed(res.textureRegister(solid(1, 1, 0)));
+        Render::TextureStreaming streaming(res, &fakeLoad);
+        Render::TextureStreamer<RecordingBackend> streamer(streaming);
+        RecordingBackend backend;
+        streaming.load(slot, "w4");
+        streamer.workOne();
+        streaming.beginStep(kStep);
+        check(!streaming.isReady(slot), "pripravenost: nactena textura bez zapojeni pripravena neni");
+        streamer.applyResults(backend, 1);
+        streaming.beginStep(kStep);
+        check(streaming.isReady(slot), "pripravenost: zapojena textura je pripravena");
+        streaming.load(slot, "w8");
+        check(!streaming.isReady(slot), "pripravenost: jiny obsah se ceka znovu");
+        streamer.workOne();
+        streamer.applyResults(backend, 1);
+        streaming.release(slot);
+        streaming.beginStep(kStep);
+        check(!streaming.isReady(slot), "pripravenost: pustene misto pripravene neni, ani kdyz zprava dorazi pozdeji");
+        streaming.load(slot, "w2");
+        while (streamer.workOne()) {}
+        streamer.applyResults(backend, 4);
+        streaming.beginStep(kStep);
+        streaming.restart();
+        check(!streaming.isReady(slot), "pripravenost: po vymene backendu neni nic pripravene");
+    }
+
     void runStreamingTests()
     {
         section("Streamovani textur (Streaming-12)");
@@ -726,6 +1015,10 @@ namespace GLibppTests
         testAsyncUpload();
         testUploaderEndsLast();
         testRetryBackoff();
+        testTextureReady();
+        testMeshSlots();
+        testMeshStreaming();
+        testMeshQueueFull();
 
         // ladici odstin v shaderu TexturedLit: bila nemeni nic, kanal se nasobi
         check(Render::ShaderTexturedLit::tintARGB(0xFF8040C0u, 0xFFFFFFFFu) == 0xFF8040C0u, "odstin: bily odstin barvu nemeni");

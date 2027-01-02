@@ -61,6 +61,10 @@ namespace GLibpp::Render
         void meshUpdate(Assets::MeshHandle, const Geometry::MeshData&) noexcept {}
         void vertexShaderRegister(const Assets::VertexProgram&) {}
 
+        // site za behu nahravat neumi (MeshStreaming.h), mista zustanou prazdna
+        void meshReserve(Assets::MeshHandle) {}
+        void meshEvict(Assets::MeshHandle) noexcept {}
+
         void textureRegister(Assets::TextureHandle, const Assets::TextureData&) {}
 
         // registrace nahrava hned, nic nezbyva

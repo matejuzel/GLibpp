@@ -17,6 +17,7 @@
 #include "ResourceViewsD3D12.h"
 #include "TextureD3D12.h"
 #include "TextureUploaderD3D12.h"
+#include "MeshUploaderD3D12.h"
 #include "TriangleCounterD3D12.h"
 #include "UploadMemoryD3D12.h"
 
@@ -49,6 +50,7 @@ namespace GLibpp::Render
 
         using Target = RenderTargetD3D12;
         using TextureUploader = TextureUploaderD3D12<Context>;
+        using MeshUploader = MeshUploaderD3D12<Context>;
 
         // Pripoji se ke karte. Kdyz Direct3D 12 na stroji nejde, vyhodi std::runtime_error.
         BackendD3D12()
@@ -74,7 +76,7 @@ namespace GLibpp::Render
         TargetRegistry<RenderTargetD3D12> targets;
         static constexpr bool kReadable = Output == FrameOutputD3D12::Memory;
         FrameD3D12 finished;   // posledni vydany snimek (Card)
-        Core::HandleMap<std::unique_ptr<MeshD3D12>, Geometry::MeshData> meshes;
+        Core::HandleMap<std::shared_ptr<MeshD3D12>, Geometry::MeshData> meshes;   // sdileny, aby ho slo bez alokace predat commands.keep
 
         // Prave jedno z obojiho: image se jen vzorkuje, do target (dynamicka
         // textura) se i kresli a zachytava.
@@ -169,6 +171,10 @@ namespace GLibpp::Render
         {
             behindOf = nullptr;
             const HRESULT result = commands.submitAndWait();
+            if (!commands.isIdle()) [[unlikely]]
+            {
+                return result;   // karta data mozna jeste cte
+            }
             memory.reset();
             meshMemory.submitted();
             geometry.memoryReset();
@@ -193,7 +199,8 @@ namespace GLibpp::Render
             {
                 Target& t = targets.get(h);
                 const std::string what = textureUploadText(texture);
-                const StagedPixelsD3D12 pixels(context.device(), t.texture->GetDesc(), texture, what, texture.height);
+                const TextureLevelPixels all{ texture.pixels.data(), texture.width, texture.height, 0 };
+                const StagedPixelsD3D12 pixels(context.device(), t.texture->GetDesc(), all, what, texture.height);
                 if (ID3D12GraphicsCommandList* const list = commands.list())
                 {
                     transitionD3D12(*list, *t.texture.Get(), t.drawState(), D3D12_RESOURCE_STATE_COPY_DEST);
@@ -320,12 +327,56 @@ namespace GLibpp::Render
             {
                 geometry.prepareDisplaced();
             }
-            auto uploaded = std::make_unique<MeshD3D12>(meshMemory, commands, mesh);
+            auto uploaded = std::make_shared<MeshD3D12>(meshMemory, commands, mesh);
             meshes.put(h) = std::move(uploaded);
             if (meshMemory.waitingBytes() >= kMeshBatchBytes)
             {
                 submitMeshes();
             }
+        }
+
+        void meshReserve(Assets::MeshHandle h)
+        {
+            meshes.reserve(h);
+        }
+
+        // Zapoji sit, kterou na kartu dostal nahravac (MeshUploaderD3D12) - bez kopie a bez
+        // cekani. Vyjimku chyti obal.
+        bool meshAttach(Assets::MeshHandle h, std::shared_ptr<MeshD3D12>&& staged)
+        {
+            meshEvict(h);
+            if (!staged)
+            {
+                return false;
+            }
+            if (staged->customCount != 0)
+            {
+                // posouvani povrchu potrebuje nastaveni karty pripravene uz pri startu (meshRegister)
+                throw std::runtime_error("Direct3D 12: streamovana sit nesmi mit vlastni hodnoty vrcholu");
+            }
+            if (ID3D12Resource* const memoryOfMesh = staged->ownMemory())
+            {
+                ComPtr<ID3D12Device> owner;
+                verifyD3D12(memoryOfMesh->GetDevice(IID_PPV_ARGS(&owner)), "nahrana sit nema zarizeni");
+                if (owner.Get() != &context.device())
+                {
+                    throw std::runtime_error("Direct3D 12: sit je nahrana na jine karte, nez na ktere se kresli");
+                }
+            }
+            meshes.put(h) = std::move(staged);
+            return true;
+        }
+
+        // Zapsane kresleni muze sit jeste cist, vydrzi do konce snimku.
+        void meshEvict(Assets::MeshHandle h) noexcept
+        {
+            std::shared_ptr<MeshD3D12>* const stored = meshes.find(h);
+            if (!stored)
+            {
+                return;
+            }
+            commands.keep(std::move(*stored));
+            meshes.erase(h);
         }
 
         // jen pri startu; vyjimka projde ven
@@ -337,7 +388,7 @@ namespace GLibpp::Render
         // pocet vrcholu se menit nesmi (MeshD3D12::update)
         void meshUpdate(Assets::MeshHandle h, const Geometry::MeshData& mesh) noexcept
         {
-            const std::unique_ptr<MeshD3D12>* const stored = meshes.find(h);
+            const std::shared_ptr<MeshD3D12>* const stored = meshes.find(h);
             if (!stored)
             {
                 return;
@@ -473,7 +524,7 @@ namespace GLibpp::Render
         void drawMeshBatch(const DrawingState& drawingState, Assets::MeshHandle h, const MeshDrawItem* items, uint32_t count, bool wired) noexcept
         {
             ID3D12GraphicsCommandList* const list = commands.list();
-            const std::unique_ptr<MeshD3D12>* const mesh = meshes.find(h);
+            const std::shared_ptr<MeshD3D12>* const mesh = meshes.find(h);
             const bool shadowPass = drawingState.shadowPass;
             Target* const color = shadowPass ? nullptr : colorTarget(drawingState.framebufferHandle);
             const Target* const depth = shadowPass ? shadowMap(drawingState.depthbufferHandle)

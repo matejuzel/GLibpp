@@ -45,6 +45,7 @@ namespace GLibpp::Host
         Game& game;
         Input::InputState& input;
         Render::TextureStreaming& textures;
+        Render::MeshStreaming& meshes;
         SnapshotBuffer& published;
 
         // stav sveta (Game::Simulation, jinak Game::State); zije tady cely
@@ -104,14 +105,15 @@ namespace GLibpp::Host
     public:
 
         // Jen si zapamatuje, s cim pracuje (nic nevola, neselze); hra se
-        // spusti az start(). Vsechny ctyri objekty musi LogicPipeline prezit.
+        // spusti az start(). Vsechny predane objekty musi LogicPipeline prezit.
         // published je buffer, do ktereho je LogicPipeline jedinym
         // zapisovatelem (cte ho render vlakno). drawCommands viz RenderSettings.
-        LogicPipeline(Game& game, Input::InputState& input, Render::TextureStreaming& textures,
+        LogicPipeline(Game& game, Input::InputState& input, Render::TextureStreaming& textures, Render::MeshStreaming& meshes,
             SnapshotBuffer& published, size_t drawCommands = Render::DrawList::kDefaultCapacity)
             : game(game)
             , input(input)
             , textures(textures)
+            , meshes(meshes)
             , published(published)
             , drawCommands(drawCommands)
         {
@@ -211,9 +213,10 @@ namespace GLibpp::Host
             }
             markPhase(Core::LogicPhase::Input);
             textures.beginStep(dt);   // selhani streamovani z render vlakna, odstup pred dalsim pokusem
+            meshes.beginStep(dt);
             markPhase(Core::LogicPhase::Streaming);
 
-            LogicStep logicStep(static_cast<float>(dt), input, textures, rendering);
+            LogicStep logicStep(static_cast<float>(dt), input, textures, meshes, rendering);
             std::as_const(game).update(state, logicStep);
             if (logicStep.quitRequested())
             {
@@ -239,6 +242,7 @@ namespace GLibpp::Host
         {
             assert(started && "renderingRestarted az po start");
             textures.restart();
+            meshes.restart();
             publishOrReport(publishedTime);
             if (console)
             {

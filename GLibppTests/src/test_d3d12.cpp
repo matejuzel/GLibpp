@@ -200,13 +200,15 @@ namespace D3D12Test
 
     // obsah textury se 4 bajty na pixel: test si ho zkopiruje vlastni frontou
     template <typename T>
-    std::vector<T> readTexture(ID3D12Resource& texture, D3D12_RESOURCE_STATES state)
+    std::vector<T> readTexture(ID3D12Resource& texture, D3D12_RESOURCE_STATES state, uint32_t level = 0)
     {
         ID3D12Device& device = Warp::last->device();
         const D3D12_RESOURCE_DESC desc = texture.GetDesc();
+        const size_t width = std::max<size_t>(size_t(desc.Width) >> level, 1);
+        const uint32_t height = std::max(uint32_t(desc.Height) >> level, 1u);
         D3D12_PLACED_SUBRESOURCE_FOOTPRINT layout{};
         UINT64 bytes = 0;
-        device.GetCopyableFootprints(&desc, 0, 1, 0, &layout, nullptr, nullptr, &bytes);
+        device.GetCopyableFootprints(&desc, level, 1, 0, &layout, nullptr, nullptr, &bytes);
         const D3D12_HEAP_PROPERTIES heap{ .Type = D3D12_HEAP_TYPE_READBACK };
         const D3D12_RESOURCE_DESC bufferDesc{ .Dimension = D3D12_RESOURCE_DIMENSION_BUFFER, .Width = bytes, .Height = 1, .DepthOrArraySize = 1,
             .MipLevels = 1, .SampleDesc = { 1, 0 }, .Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR };
@@ -220,7 +222,7 @@ namespace D3D12Test
         D3D12_RESOURCE_BARRIER barrier{ .Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION };
         barrier.Transition = { &texture, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, state, D3D12_RESOURCE_STATE_COPY_SOURCE };
         commands.list()->ResourceBarrier(1, &barrier);
-        const D3D12_TEXTURE_COPY_LOCATION from{ .pResource = &texture, .Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX };
+        const D3D12_TEXTURE_COPY_LOCATION from{ .pResource = &texture, .Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX, .SubresourceIndex = level };
         D3D12_TEXTURE_COPY_LOCATION to{ .pResource = buffer.Get(), .Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT };
         to.PlacedFootprint = layout;
         commands.list()->CopyTextureRegion(&to, 0, 0, 0, &from, nullptr);
@@ -232,10 +234,10 @@ namespace D3D12Test
             return {};
         }
 
-        std::vector<T> out(size_t(desc.Width) * desc.Height);
-        for (uint32_t y = 0; y < desc.Height; ++y)
+        std::vector<T> out(size_t(width) * height);
+        for (uint32_t y = 0; y < height; ++y)
         {
-            std::memcpy(out.data() + size_t(y) * desc.Width, static_cast<const uint8_t*>(mapped) + size_t(y) * layout.Footprint.RowPitch, size_t(desc.Width) * sizeof(T));
+            std::memcpy(out.data() + size_t(y) * width, static_cast<const uint8_t*>(mapped) + size_t(y) * layout.Footprint.RowPitch, size_t(width) * sizeof(T));
         }
         buffer->Unmap(0, nullptr);
         return out;
@@ -403,6 +405,38 @@ namespace D3D12Test
         commands.list()->Close();   // seznam nejde zavrit podruhe
         check(FAILED(commands.submitAndWait()), "d3d12 fronta: prikazy, ktere neprosly, jsou neuspech");
         check(commands.list() && SUCCEEDED(commands.submitAndWait()), "d3d12 fronta: po neuspechu se zapisuje a predava dal");
+    }
+
+    // Karta neodpovida: cekani ma mez, pak se prohlasi za ztracenou a dalsi volani uz necekaji.
+    void testCardDoesNotAnswer()
+    {
+        {
+            const Platform::ContextD3D12Warp context;
+            Render::ComPtr<ID3D12Device5> removable;
+            if (FAILED(context.device().QueryInterface(IID_PPV_ARGS(&removable))))
+            {
+                std::printf("PRESKOCENO: tyto Windows neumi ztratu karty vyvolat (ID3D12Device5)\n");
+                return;
+            }
+            Render::CommandQueueD3D12 commands(context.device(), 100);
+            Render::CommandQueueD3D12 other(context.device());
+            check(SUCCEEDED(commands.submitAndWait()) && SUCCEEDED(context.device().GetDeviceRemovedReason()), "d3d12 fronta: karta, ktera odpovi, zustava");
+            Render::ComPtr<ID3D12Fence> never;
+            context.device().CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&never));
+            commands.queueOnCard().Wait(never.Get(), 1);
+            logged("");
+            const ULONGLONG start = GetTickCount64();
+            const HRESULT result = commands.submitAndWait();
+            const ULONGLONG waited = GetTickCount64() - start;
+            check(FAILED(result) && waited >= 90 && waited < 5000, "d3d12 fronta: cekani na kartu, ktera neodpovida, skonci neuspechem");
+            check(commands.isIdle(), "d3d12 fronta: odebrana karta uz nic neprovadi, pamet jde uvolnit");
+            check(FAILED(context.device().GetDeviceRemovedReason()) && logged("karta neodpovedela") == 1, "d3d12 fronta: takova karta se ohlasi a je ztracena");
+            check(FAILED(other.submitAndWait()) && FAILED(commands.submitAndWait()) && GetTickCount64() - start < 5000,
+                "d3d12 fronta: po ztrate uz neceka zadna fronta");
+            logged("");
+        }
+        complaints();   // o ztracene karte
+        check(frameOf<GuardedBackendWarp>().size() == 50 * 40, "d3d12 fronta: novy backend po tom kresli");
     }
 
     // Snimek nejde precist, karta ale zije (misto pameti pro cteni dostane
@@ -786,9 +820,38 @@ namespace D3D12Test
         // kreslici fronta ji do cteni prevede sama jen ze stavu COMMON; jiny stav tu vytkne ladici vrstva
         check(readTexture<uint32_t>(*staged.content.texture.Get(), D3D12_RESOURCE_STATE_COMMON) == data.pixels,
             "d3d12 nahravac: pixely jsou cele a textura zustala ve stavu COMMON");
+        bool levelsMatch = true;
+        const Render::PreparedTexture reference = Render::prepareTexture(data);
+        for (uint32_t level = 1; level < staged.content.texture->GetDesc().MipLevels; ++level)
+        {
+            const uint32_t across = std::min(level, reference.levels.levelsU - 1);
+            const uint32_t down = std::min(level, reference.levels.levelsV - 1);
+            const uint32_t* const from = reference.levels.texels.data() + reference.levels.offsets[size_t(down) * reference.levels.levelsU + across];
+            const size_t texels = size_t(std::max(data.width >> level, 1u)) * std::max(data.height >> level, 1u);
+            levelsMatch = readTexture<uint32_t>(*staged.content.texture.Get(), D3D12_RESOURCE_STATE_COMMON, level) == std::vector<uint32_t>(from, from + texels) && levelsMatch;
+        }
+        check(levelsMatch, "d3d12 nahravac: na karte jsou vsechny zmensene urovne, ktere spocital procesor");
         checkDebugLayer("nahrana textura");
         check(s.backend.textureAttach(slot, std::move(staged)) && s.backend.textureResident(slot), "d3d12 nahravac: backend texturu prevezme");
-        check(expected != empty && picture() == expected && picture() == expected, "d3d12 nahravac: z prevzate textury se kresli stejne, i v dalsim snimku");
+        // zmensene urovne tu pocital procesor a tam karta: jinak zaokrouhluji a u liche strany
+        // jinak prumeruji, obraz se proto smi nepatrne lisit (obsah urovni je overeny vyse)
+        const auto meanDifference = [](const std::vector<uint32_t>& a, const std::vector<uint32_t>& b)
+        {
+            double sum = 0.0;
+            for (size_t i = 0; i < a.size(); ++i)
+            {
+                for (uint32_t shift = 0; shift < 24; shift += 8)
+                {
+                    sum += std::abs(int(a[i] >> shift & 0xFFu) - int(b[i] >> shift & 0xFFu));
+                }
+            }
+            return sum / (3.0 * double(a.size()));
+        };
+        const std::vector<uint32_t> attached = picture();
+        std::printf("d3d12 nahravac: prumerny rozdil od urovni z karty %.2f, od prazdneho mista %.2f\n",
+            meanDifference(attached, expected), meanDifference(empty, expected));
+        check(meanDifference(empty, expected) > 20.0 && meanDifference(attached, expected) < 3.0, "d3d12 nahravac: z prevzate textury se kresli stejne");
+        check(picture() == attached, "d3d12 nahravac: a v dalsim snimku se nic nezmeni");
         checkDebugLayer("nahravac textur");
 
         logged("");
@@ -798,12 +861,141 @@ namespace D3D12Test
         check(staged.status() == Render::StagedStatus::Failed && contains(staged.error(), "20000 x 1"), "d3d12 nahravac: moc velka textura selze a rekne proc");
         check(!s.backend.textureAttach(slot, std::move(staged)) && !s.backend.textureResident(slot) && logged("textureAttach selhalo") == 1,
             "d3d12 nahravac: nepovedena textura se nezapoji a misto zustane prazdne");
+        Render::PreparedTexture withoutLevels;
+        withoutLevels.data = plainTexture(8, 8, 0u);
+        stageOnWorker(std::move(withoutLevels));
+        check(staged.status() == Render::StagedStatus::Failed && contains(staged.error(), "zmensene urovne"), "d3d12 nahravac: textura bez zmensenych urovni selze");
         stageOnWorker(Render::PreparedTexture{});
         check(staged.status() == Render::StagedStatus::Failed, "d3d12 nahravac: neplatna data selzou");
         stageOnWorker(Render::prepareTexture(data));
-        check(s.backend.textureAttach(slot, std::move(staged)) && picture() == expected, "d3d12 nahravac: po selhani to jde znovu");
+        check(s.backend.textureAttach(slot, std::move(staged)) && picture() == attached, "d3d12 nahravac: po selhani to jde znovu");
         logged("");
         checkDebugLayer("nahravac textur po chybe");
+    }
+
+    // Nahravac siti na pracovnim vlakne: kresli se totez jako z meshe registrovaneho pri startu.
+    void testMeshUploader()
+    {
+        BackendScenes::SceneStage<GuardedBackendWarp> s;
+        check(Render::StreamsMeshes<GuardedBackendWarp>, "d3d12 site: backend je umi nahravat za behu");
+        Geometry::MeshData data = Geometry::MeshFactory::CreateCube(2.0f);
+        const Assets::MeshHandle registered = s.add(Geometry::MeshData(data));
+        const Assets::MeshHandle slot{ registered.index + 5, 0 };
+        s.backend.meshReserve(slot);
+        const auto picture = [&](Assets::MeshHandle mesh)
+        {
+            s.backend.clear(s.drawingState);
+            s.draw(mesh, Mtx4::Translation(0.0f, 0.0f, -5.0f) * Mtx4::RotationY(0.9f), Core::Color(200, 120, 40));
+            const PresentImage image = s.backend.finishFrame(s.color);
+            return std::vector<uint32_t>(image.pixels, image.pixels + size_t(image.width) * image.height);
+        };
+        const std::vector<uint32_t> expected = picture(registered);
+        const std::vector<uint32_t> empty = picture(slot);
+        check(expected != empty, "d3d12 site: misto bez obsahu se nekresli");
+
+        Render::MeshUploaderD3D12<Platform::ContextD3D12Warp> uploader;
+        std::shared_ptr<Render::MeshD3D12> staged;
+        const auto stageOnWorker = [&]()
+        {
+            std::thread worker([&] { staged = uploader.stage(data); });
+            worker.join();
+        };
+        stageOnWorker();
+        check(staged && picture(slot) == empty, "d3d12 site: nahrana sit se do mista dostane az zapojenim");
+        check(s.backend.meshAttach(slot, std::move(staged)) && picture(slot) == expected && picture(slot) == expected,
+            "d3d12 site: ze zapojene se kresli stejne, i v dalsim snimku");
+        checkDebugLayer("nahravac siti");
+
+        // vymena a uvolneni, kdyz uz ji zapsane kresleni pouziva
+        stageOnWorker();
+        s.backend.clear(s.drawingState);
+        s.draw(slot, Mtx4::Translation(0.0f, 0.0f, -5.0f) * Mtx4::RotationY(0.9f), Core::Color(200, 120, 40));
+        s.backend.meshEvict(slot);
+        const PresentImage image = s.backend.finishFrame(s.color);
+        check(std::vector<uint32_t>(image.pixels, image.pixels + size_t(image.width) * image.height) == expected,
+            "d3d12 site: uvolneni pocka na kresleni, ktere ji uz pouziva");
+        check(picture(slot) == empty, "d3d12 site: uvolnena se nekresli");
+        check(s.backend.meshAttach(slot, std::move(staged)) && picture(slot) == expected, "d3d12 site: do uvolneneho mista jde zapojit dalsi");
+
+        logged("");
+        check(!s.backend.meshAttach(slot, std::shared_ptr<Render::MeshD3D12>()) && picture(slot) == empty && logged("meshAttach selhalo") == 1,
+            "d3d12 site: chybejici sit se nezapoji, misto zustane prazdne a ohlasi se to");
+        data.customCount = 1;
+        data.custom.assign(data.positions.size(), 0.5f);
+        stageOnWorker();
+        check(!s.backend.meshAttach(slot, std::move(staged)) && !s.backend.deviceLost(), "d3d12 site: sit s vlastnimi hodnotami vrcholu se odmitne");
+        logged("");
+        checkDebugLayer("nahravac siti po vymene");
+    }
+
+    // Softwarova karta, ktera ma volno, kolik test rekne.
+    struct TightMemory : Platform::ContextD3D12Warp
+    {
+        static inline std::atomic<uint64_t> available = 0;
+
+        uint64_t freeVideoMemory() const noexcept
+        {
+            return available;
+        }
+    };
+
+    // Nahravac nesmi pamet karty preplnit: obsah, ktery se nevejde, odmitne a rekne proc.
+    void testVideoMemoryGuard()
+    {
+        const Platform::ContextD3D12Warp context;
+        check(context.freeVideoMemory() > 0, "d3d12 pamet karty: volne misto se da zjistit nebo neni zname");
+        constexpr uint64_t kSpare = uint64_t(512) << 20;
+        const Assets::TextureData picture = plainTexture(1024, 1024, 0xFF102030u);   // 4 MB a zmensene urovne
+        const Geometry::MeshData cube = Geometry::MeshFactory::CreateCube(2.0f);
+        Render::TextureUploaderD3D12<TightMemory> textures;
+        Render::MeshUploaderD3D12<TightMemory> meshes;
+        const auto textureFits = [&](uint64_t available)
+        {
+            TightMemory::available = available;
+            return textures.stage(Render::prepareTexture(picture)).status() == Render::StagedStatus::Ready;
+        };
+        check(!textureFits(kSpare + (uint64_t(5) << 20)) && textureFits(kSpare + (uint64_t(6) << 20)) && textureFits(UINT64_MAX),
+            "d3d12 pamet karty: textura se nahraje, jen kdyz se vejde i se zmensenymi urovnemi a zbude rezerva");
+        TightMemory::available = uint64_t(100) << 20;
+        check(contains(textures.stage(Render::prepareTexture(picture)).error(), "zbyva jen 100 MB"), "d3d12 pamet karty: odmitnuti rekne, kolik zbyva");
+        check(contains(thrown([&] { meshes.stage(cube); }), "zbyva jen 100 MB"), "d3d12 pamet karty: totez plati pro site");
+        TightMemory::available = kSpare + (uint64_t(1) << 20);
+        check(thrown([&] { meshes.stage(cube); }).empty(), "d3d12 pamet karty: kdyz se misto uvolni, sit se nahraje");
+    }
+
+    // Nahravace textur a siti maji jednu frontu, ktera umi jen kopirovat.
+    void testUploadQueue()
+    {
+        const Platform::ContextD3D12Warp context;
+        std::shared_ptr<Render::UploadQueueD3D12> first = Render::UploadQueueD3D12::of(context.device());
+        const std::shared_ptr<Render::UploadQueueD3D12> second = Render::UploadQueueD3D12::of(context.device());
+        check(first == second && first->onCard().GetDesc().Type == D3D12_COMMAND_LIST_TYPE_COPY, "d3d12 nahravani: jedna spolecna fronta, jen na kopie");
+
+        // dva nahravace naraz ze dvou vlaken
+        Render::TextureUploaderD3D12<Platform::ContextD3D12Warp> textures;
+        Render::MeshUploaderD3D12<Platform::ContextD3D12Warp> meshes;
+        const Geometry::MeshData cube = Geometry::MeshFactory::CreateCube(2.0f);
+        bool texturesDone = true;
+        bool meshesDone = true;
+        std::thread textureWorker([&]
+        {
+            for (uint32_t i = 0; i < 20; ++i)
+            {
+                texturesDone = textures.stage(Render::prepareTexture(plainTexture(300 + i, 200, 0xFF102030u))).status() == Render::StagedStatus::Ready && texturesDone;
+            }
+        });
+        std::thread meshWorker([&]
+        {
+            for (uint32_t i = 0; i < 60; ++i)
+            {
+                meshesDone = meshes.stage(cube)->indexCount == cube.indices.size() && meshesDone;
+            }
+        });
+        textureWorker.join();
+        meshWorker.join();
+        check(texturesDone && meshesDone, "d3d12 nahravani: textury a site se nahravaji ze dvou vlaken naraz");
+        const std::string complaint = takeComplaint(context.device());
+        check(complaint.empty(), "d3d12 ladici vrstva nic nevytkla: spolecna fronta " + complaint);
     }
 
     void testFrameStats()
@@ -962,6 +1154,24 @@ namespace D3D12Test
         check(again.data == a.data && second.data == b.data && third.data == c.data, "d3d12 pamet kresleni: dalsi snimek pouzije tytez bloky");
     }
 
+    // Smi se zkouset i skutecna karta? GLIBPP_TESTS_NO_CARD=1 ji vynecha (kdyz je podezreni,
+    // ze ji neco zasekne: muze zamrznout cely pocitac).
+    bool hasCard()
+    {
+        char forbidden[2] = {};
+        if (GetEnvironmentVariableA("GLIBPP_TESTS_NO_CARD", forbidden, sizeof(forbidden)) > 0)
+        {
+            std::printf("PRESKOCENO: skutecna karta (GLIBPP_TESTS_NO_CARD)\n");
+            return false;
+        }
+        const std::string missing = thrown([] { Platform::ContextD3D12 probe; });
+        if (!missing.empty())
+        {
+            std::printf("PRESKOCENO: %s\n", missing.c_str());
+        }
+        return missing.empty();
+    }
+
     void testThreadsAndPipeline()
     {
         const std::vector<uint32_t> expected = frameOf<Render::GuardedBackendDIB>();
@@ -988,12 +1198,7 @@ namespace D3D12Test
         other.join();
         check(good == 40, "d3d12 dva backendy na dvou vlaknech soucasne: vsechny snimky spravne");
 
-        const std::string missing = thrown([] { Platform::ContextD3D12 probe; });
-        if (!missing.empty())
-        {
-            std::printf("PRESKOCENO: %s\n", missing.c_str());
-        }
-        else
+        if (hasCard())
         {
             check(frameOf<Render::GuardedBackendD3D12<Platform::ContextD3D12>>() == expected, "d3d12 na skutecne karte: stejne pozadi jako DIB");
         }
@@ -1007,16 +1212,6 @@ namespace D3D12Test
         const std::string failed = thrown(scenes);
         check(failed.empty(), std::string("d3d12 ") + what + ": nic nevyhodi" + (failed.empty() ? failed : ": " + failed));
         check(logged("selhal") == 0, std::string("d3d12 ") + what + ": zadna ohlasena chyba");
-    }
-
-    bool hasCard()
-    {
-        const std::string missing = thrown([] { Platform::ContextD3D12 probe; });
-        if (!missing.empty())
-        {
-            std::printf("PRESKOCENO: %s\n", missing.c_str());
-        }
-        return missing.empty();
     }
 
     // Kazda skupina muze bezet sama ve svem procesu, vrstvu si proto zapne kazda.
@@ -1059,10 +1254,14 @@ void GLibppTests::runD3D12Tests()
         D3D12Test::testTextureTargets();
         D3D12Test::testStreaming();
         D3D12Test::testTextureUploader();
+        D3D12Test::testMeshUploader();
         D3D12Test::testFrameStats();
         D3D12Test::testUploadMemoryReuse();
         D3D12Test::testMeshMemory();
         D3D12Test::testQueueRecovers();
+        D3D12Test::testCardDoesNotAnswer();
+        D3D12Test::testUploadQueue();
+        D3D12Test::testVideoMemoryGuard();
         D3D12Test::testFailedFrame();
         D3D12Test::testDeviceLost();
         D3D12Test::testThreadsAndPipeline();

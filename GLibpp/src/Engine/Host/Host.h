@@ -300,6 +300,9 @@ namespace GLibpp::Host
         Render::TextureStreaming textureStreaming(resources,
             [](const std::string& path) { return OS::loadImage(path); });
 
+        // totez pro site (Streaming-20)
+        Render::MeshStreaming meshStreaming(resources);
+
         // stav sveta: logika zapisuje, vykreslovani cte
         Render::LogicSnapshotBuffer<State> states;
 
@@ -482,12 +485,12 @@ namespace GLibpp::Host
         // Vlakno logiky: pripravi hru, rozbehne vykreslovani, krokuje a na
         // konci vykreslovani zase uklidi. Hlavni vlakno mezitim jen pumpuje.
         OwnedThread logicThread(
-            [&game, &input, &textureStreaming, &states, &settings]()
+            [&game, &input, &textureStreaming, &meshStreaming, &states, &settings]()
             {
-                return std::make_unique<LogicPipeline<Game>>(game, input, textureStreaming, states,
+                return std::make_unique<LogicPipeline<Game>>(game, input, textureStreaming, meshStreaming, states,
                                                              settings.render.drawCommands);
             },
-            [&platform, &resources, &game, &states, &textureStreaming, &settings, &backends, &consoleViews, &consoleFeedback, &consoleLinks,
+            [&platform, &resources, &game, &states, &textureStreaming, &meshStreaming, &settings, &backends, &consoleViews, &consoleFeedback, &consoleLinks,
              &renderLinks, &renderSettingsChanged, &logicTimes, &running](LogicPipeline<Game>& logic)
             {
                 OS::setThreadPriority(ThreadPriority::Highest);
@@ -557,6 +560,7 @@ namespace GLibpp::Host
                     .game = game,
                     .states = states,
                     .textures = textureStreaming,
+                    .meshes = meshStreaming,
                     .links = renderLinks,
                     .settings = settings,
                     .logicHz = logicHz,

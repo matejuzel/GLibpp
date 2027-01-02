@@ -222,7 +222,8 @@ namespace SimulationTest
         Render::LogicSnapshotBuffer<Picture> states;
         Input::InputState input;
         Render::TextureStreaming streaming{ resources, {} };
-        Host::LogicPipeline<ParticleGame> logic{ game, input, streaming, states };
+        Render::MeshStreaming meshStreaming{ resources };
+        Host::LogicPipeline<ParticleGame> logic{ game, input, streaming, meshStreaming, states };
         double tick = 0.0;
 
         void start()
@@ -354,7 +355,8 @@ namespace SimulationTest
         Render::LogicSnapshotBuffer<Fixed> states;
         Input::InputState input;
         Render::TextureStreaming streaming{ resources, {} };
-        Host::LogicPipeline<CounterGame> logic{ game, input, streaming, states };
+        Render::MeshStreaming meshStreaming{ resources };
+        Host::LogicPipeline<CounterGame> logic{ game, input, streaming, meshStreaming, states };
         Assets::AssetLoader assets(resources, {}, {});
         GLibpp::Core::TaskSystem tasks(1);
         Host::SetupContext context{ resources, 32, 32, assets, tasks };

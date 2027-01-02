@@ -32,13 +32,13 @@ namespace GLibpp::Render
     // TextureStreamer<Backend> (nize) pracovni a render vlakno. Cesta vede pres
     // tri vlakna jednim smerem:
     //
-    //   vlakno logiky   beginStep, load, release   (hra, Host::LogicStep::textures)
+    //   vlakno logiky   beginStep, load, release, isReady (hra, Host::LogicStep::textures)
     //        |  fronta pozadavku
     //   pracovni vlakno TextureStreamer::workOne   (cteni a dekodovani souboru,
     //        |  fronta vysledku                     filtracni urovne, nahrani do
     //        |                                      backendu - TextureUpload.h)
     //   render vlakno   TextureStreamer::applyResults(backend)
-    //        |  fronta selhani                     (zapojeni nahraneho / uvolneni
+    //        |  fronta selhani a zapojeni          (zapojeni nahraneho / uvolneni
     //        |                                      mezi snimky, bez cekani)
     //   vlakno logiky   beginStep                  (selhani -> misto znovu nacitatelne)
     //
@@ -91,7 +91,7 @@ namespace GLibpp::Render
         // streamovana mista a jejich nahradni textury (po setup se nemeni)
         TextureStreaming(const Assets::ResourceManager& resources, Loader loader)
             : resources(resources), loader(std::move(loader)),
-              requests(kQueueCapacity), failures(kQueueCapacity)
+              requests(kQueueCapacity), failures(kQueueCapacity), attached(2 * kQueueCapacity)   // i kdyz logika zrovna stoji, vejdou se zpravy o vsem, co je na ceste
         {
         }
 
@@ -117,6 +117,13 @@ namespace GLibpp::Render
             if (repeatRequests) [[unlikely]]
             {
                 repeatWanted();
+            }
+
+            Attached done;
+            while (attached.tryPop(done))
+            {
+                Wanted& w = wanted(done.slot);
+                w.ready = w.loaded && w.seq == done.seq;
             }
 
             Failure f;
@@ -148,8 +155,15 @@ namespace GLibpp::Render
             while (failures.tryPop(failure))
             {
             }
+            Attached done;
+            while (attached.tryPop(done))
+            {
+            }
             for (Wanted& w : wantedSlots)
             {
+                w.ready = false;
+                w.retryIn = 0;   // selhani patrila predchozimu backendu
+                w.failStreak = 0;
                 w.repeat = w.loaded;
                 repeatRequests = repeatRequests || w.loaded;
             }
@@ -185,6 +199,7 @@ namespace GLibpp::Render
             assert(pushed && "jediny producent: misto ve fronte jen pribyva");
             w.seq += 1;
             w.loaded = true;
+            w.ready = false;
             w.repeat = false;
             w.path = path;
             workAvailable.release();
@@ -215,6 +230,7 @@ namespace GLibpp::Render
             assert(pushed && "jediny producent: misto ve fronte jen pribyva");
             w.seq += 1;
             w.loaded = false;
+            w.ready = false;
             w.repeat = false;
             w.path.clear();
             workAvailable.release();
@@ -226,6 +242,14 @@ namespace GLibpp::Render
         bool isLoadRequested(Assets::TextureHandle slot) const
         {
             return slot.index < wantedSlots.size() && wantedSlots[slot.index].loaded;
+        }
+
+        // Je obsah, ktery hra naposledy chtela, v backendu? Ke kresleni to hra vedet nemusi
+        // (kresli se nahradni textura), jen kdyz na nem zavisi, co se vubec kresli. Kdo na to
+        // spoleha, at misto pusti az krok po tom, co ho prestal kreslit (MeshStreaming.h).
+        bool isReady(Assets::TextureHandle slot) const
+        {
+            return slot.index < wantedSlots.size() && wantedSlots[slot.index].ready;
         }
 
         // ---- pracovni vlakno (pres TextureStreamer) ----
@@ -259,6 +283,13 @@ namespace GLibpp::Render
             uint32_t seq = 0;
         };
 
+        // obsah pozadavku seq je zapojeny
+        struct Attached
+        {
+            Assets::TextureHandle slot = Assets::TEXTURE_HANDLE_INVALID;
+            uint32_t seq = 0;
+        };
+
         // co logika naposledy rekla o miste (jen vlakno logiky); handly mist
         // se nikdy nepouziji znovu (textury se neodebiraji)
         struct Wanted
@@ -266,6 +297,7 @@ namespace GLibpp::Render
             Assets::TextureHandle slot = Assets::TEXTURE_HANDLE_INVALID;
             uint32_t seq = 0;         // poradove cislo posledniho poslaneho pozadavku
             bool loaded = false;
+            bool ready = false;       // a obsah je v backendu
             bool repeat = false;      // po restart() pozadavek poslat znovu
             uint32_t retryIn = 0;     // kroku do dalsiho pokusu po selhani
             uint32_t failStreak = 0;  // selhani v rade (odstup roste), release ji ukonci
@@ -333,6 +365,7 @@ namespace GLibpp::Render
 
         Core::SpscQueue<Request> requests;   // logika -> pracovni vlakno
         Core::SpscQueue<Failure> failures;   // render -> logika
+        Core::SpscQueue<Attached> attached;  // render -> logika
 
         // jen vlakno logiky
         std::vector<Wanted> wantedSlots;
@@ -472,7 +505,7 @@ namespace GLibpp::Render
         uint32_t applyResults(Backend& backend, uint32_t maxUploads) noexcept
         {
             uint32_t uploads = 0;
-            while (uploads < maxUploads)
+            while (uploads < maxUploads && !streaming.attached.full())
             {
                 if (!heldValid)
                 {
@@ -505,6 +538,8 @@ namespace GLibpp::Render
                         if (ok)
                         {
                             ++uploads;
+                            TextureStreaming::Attached done{ r.slot, r.seq };
+                            (void)streaming.attached.tryPush(done);   // misto overila podminka smycky
                             Core::Log::debug("streaming textur: zapojeno %s (misto %u) za %.1f ms", r.path.c_str(), unsigned(r.slot.index), ms);
                         }
                         else

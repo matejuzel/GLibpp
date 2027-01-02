@@ -44,9 +44,18 @@ namespace GLibpp::Render
             { b.textureAttach(texture, uploader.stage(static_cast<PreparedTexture&&>(prepared))) } -> std::same_as<bool>;
         };
 
+    // Totez pro nahravac siti (MeshStreaming.h).
+    template <typename B>
+    concept MeshUploaderComplete = !requires { typename B::MeshUploader; }
+        || requires(B& b, typename B::MeshUploader& uploader, Assets::MeshHandle mesh, const Geometry::MeshData& data)
+        {
+            { b.meshAttach(mesh, uploader.stage(data)) } -> std::same_as<bool>;
+        };
+
     template <typename B>
     concept RenderBackend = std::default_initializable<B>
         && UploaderComplete<B>
+        && MeshUploaderComplete<B>
         && requires { { B::kBackendName } -> std::convertible_to<const char*>; typename std::bool_constant<(B::kBackendName != nullptr)>; }   // znamo pri prekladu
         && requires(typename B::Target& target) {
             { target.descriptor } -> std::same_as<RenderTargetDescriptor&>;
@@ -69,6 +78,8 @@ namespace GLibpp::Render
             // assety
             { b.meshRegister(mesh, meshData) } -> std::same_as<void>;
             { b.meshUpdate(mesh, meshData) } noexcept -> std::same_as<void>;
+            { b.meshReserve(mesh) } -> std::same_as<void>;
+            { b.meshEvict(mesh) } noexcept -> std::same_as<void>;
             { b.vertexShaderRegister(shader) } -> std::same_as<void>;
             { b.textureRegister(texture, textureData) } -> std::same_as<void>;
             { b.textureReserve(texture) } -> std::same_as<void>;

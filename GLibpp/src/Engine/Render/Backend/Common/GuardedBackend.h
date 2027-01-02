@@ -42,6 +42,16 @@ namespace GLibpp::Render
         {
             using TextureUploader = typename Backend::TextureUploader;
         };
+
+        // Totez pro nahravac siti (MeshStreaming.h).
+        template <typename Backend>
+        struct MeshUploaderOfBackend {};
+        template <typename Backend>
+            requires requires { typename Backend::MeshUploader; }
+        struct MeshUploaderOfBackend<Backend>
+        {
+            using MeshUploader = typename Backend::MeshUploader;
+        };
     }
 
 
@@ -89,7 +99,7 @@ namespace GLibpp::Render
      * jinak ukoncila proces driv, nez ji obal chyti.
      */
     template <RenderBackend Backend>
-    class GuardedBackend : public internal::UploaderOfBackend<Backend>
+    class GuardedBackend : public internal::UploaderOfBackend<Backend>, public internal::MeshUploaderOfBackend<Backend>
     {
 
     private:
@@ -104,6 +114,7 @@ namespace GLibpp::Render
         bool drawFailing = false;
         bool overlayReported = false;   // 2D neumi, ohlaseno jednou
         bool streamFailing = false;   // rada selhani textureStream
+        bool meshStreamFailing = false;   // a meshAttach
 
         // Zapise hlaseni o selhani za behu, kdyz je to prvni selhani rady.
         static void reportRuntimeFailure(bool& failing, const char* operation, const char* reason) noexcept
@@ -428,6 +439,46 @@ namespace GLibpp::Render
                 return;
             }
             backend.meshRegister(h, mesh);
+        }
+
+        // ---- streamovane site (backlog Streaming-20) ----
+        // Misto pro sit (ResourceManager::meshRegisterStreamed) ohlasi pri startu meshReserve;
+        // jeho obsah se meni jen z render vlakna mezi snimky. Misto bez obsahu se nekresli.
+        // Umi to jen backend s nahravacem (Backend::MeshUploader, MeshStreaming.h).
+        void meshReserve(Assets::MeshHandle h)
+        {
+            backend.meshReserve(h);
+        }
+
+        // Zapoji sit, kterou nahral nahravac backendu, bez kopirovani; stary obsah uvolni.
+        // Selhani se ohlasi a misto zustane prazdne.
+        template <typename Staged>
+        bool meshAttach(Assets::MeshHandle h, Staged&& staged) noexcept
+        {
+            try
+            {
+                if (backend.meshAttach(h, std::move(staged)))
+                {
+                    meshStreamFailing = false;
+                    return true;
+                }
+                reportRuntimeFailure(meshStreamFailing, "meshAttach", "backend sit nezapojil");
+            }
+            catch (const std::exception& e)
+            {
+                reportRuntimeFailure(meshStreamFailing, "meshAttach", e.what());
+            }
+            catch (...)
+            {
+                reportRuntimeFailure(meshStreamFailing, "meshAttach", "neznama vyjimka");
+            }
+            return false;
+        }
+
+        // uvolni obsah mista; misto bez obsahu se nemeni
+        void meshEvict(Assets::MeshHandle h) noexcept
+        {
+            backend.meshEvict(h);
         }
 
         // notifikace o zmene dat meshe (dynamicke meshe) - backend si obnovi svou kopii

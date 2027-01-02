@@ -93,6 +93,7 @@ $assetLoader = "GLibpp\src\Engine\Assets\AssetLoader.h"
 $mouseLook = "GLibpp\src\Platform\Win32\Window\MouseLook.h"
 $spsc = "GLibpp\src\Engine\Core\Datastruct\SpscQueue.h"
 $textureStreaming = "GLibpp\src\Engine\Render\TextureStreaming.h"
+$meshStreaming = "GLibpp\src\Engine\Render\MeshStreaming.h"
 $overlayPixel = "GLibpp\src\Engine\Render\Backend\Common\OverlayPixel.h"
 $overlayTiles = "GLibpp\src\Engine\Render\Backend\Common\OverlayTiles.h"
 $frameMeasurement = "GLibpp\src\Engine\Core\FrameMeasurement.h"
@@ -145,6 +146,10 @@ $meshD3D12 = "GLibpp\src\Engine\Render\Backend\D3D12\MeshD3D12.h"
 $meshMemoryD3D12 = "GLibpp\src\Engine\Render\Backend\D3D12\MeshMemoryD3D12.h"
 $memoryD3D12 = "GLibpp\src\Engine\Render\Backend\D3D12\UploadMemoryD3D12.h"
 $textureD3D12 = "GLibpp\src\Engine\Render\Backend\D3D12\TextureD3D12.h"
+$apiD3D12 = "GLibpp\src\Engine\Render\Backend\D3D12\D3D12Api.h"
+$textureUploaderD3D12 = "GLibpp\src\Engine\Render\Backend\D3D12\TextureUploaderD3D12.h"
+$meshUploaderD3D12 = "GLibpp\src\Engine\Render\Backend\D3D12\MeshUploaderD3D12.h"
+$uploadQueueD3D12 = "GLibpp\src\Engine\Render\Backend\D3D12\UploadQueueD3D12.h"
 $mipmapsD3D12 = "GLibpp\src\Engine\Render\Backend\D3D12\MipmapsD3D12.h"
 $viewsD3D12 = "GLibpp\src\Engine\Render\Backend\D3D12\ResourceViewsD3D12.h"
 $counterD3D12 = "GLibpp\src\Engine\Render\Backend\D3D12\TriangleCounterD3D12.h"
@@ -3254,7 +3259,7 @@ $mutations = @(
            New = '' }) },
 
     @{ Name = "snimek: meshe se do backendu nenahraji"; File = $framePipeline; Edits = @(
-        @{ Old = 'resources.meshForEach([&](Assets::MeshHandle h, const Geometry::MeshData& m) { backend.meshRegister(h, m); });'
+        @{ Old = '                backend.meshRegister(h, m);'
            New = '' }) },
 
     @{ Name = "snimek: textury se do backendu nenahraji"; File = $framePipeline; Edits = @(
@@ -3370,8 +3375,8 @@ $mutations = @(
            New = 'std::as_const(game).update(state, logicStep); input.keyboard.update();' }) },
 
     @{ Name = "logika: krok dostane cas kroku misto jeho delky"; File = $logicPipeline; Edits = @(
-        @{ Old = 'LogicStep logicStep(static_cast<float>(dt), input, textures, rendering);'
-           New = 'LogicStep logicStep(static_cast<float>(tickTime), input, textures, rendering);' }) },
+        @{ Old = 'LogicStep logicStep(static_cast<float>(dt), input, textures, meshes, rendering);'
+           New = 'LogicStep logicStep(static_cast<float>(tickTime), input, textures, meshes, rendering);' }) },
 
     @{ Name = "logika: stav se publikuje pred update"; File = $logicPipeline; Edits = @(
         @{ Old = 'publish(tickTime);'
@@ -4209,7 +4214,7 @@ $mutations = @(
            New = 'D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING' }) },
     @{ Name = "d3d12: radky textury bez zarovnani"; File = $textureD3D12; Edits = @(
         @{ Old = 'size_t(y) * layout.Footprint.RowPitch'
-           New = 'size_t(y) * data.width * sizeof(uint32_t)' }) },
+           New = 'size_t(y) * source.width * sizeof(uint32_t)' }) },
     @{ Name = "d3d12: posledni uroven textury ve spatnem stavu"; File = $mipmapsD3D12; Edits = @(
         @{ Old = 'level + 1 == levels ? kWrite : kRead'
            New = 'kRead' }) },
@@ -4249,18 +4254,38 @@ $mutations = @(
         @{ Old = 'commands.keep(leftovers);'
            New = '' }) },
     @{ Name = "d3d12 nahravac: zkopiruje se jen prvni cast"; File = $textureD3D12; Edits = @(
-        @{ Old = 'while (leftovers->pixels.fillNext(data))'
-           New = 'while (false && leftovers->pixels.fillNext(data))' }) },
+        @{ Old = 'while (pixels->fillNext());'
+           New = 'while (false);' }) },
     @{ Name = "d3d12 nahravac: vsechny casti na zacatek textury"; File = $textureD3D12; Edits = @(
         @{ Old = 'CopyTextureRegion(&to, 0, firstRow, 0'
            New = 'CopyTextureRegion(&to, 0, 0, 0' }) },
     @{ Name = "d3d12 nahravac: zmensene urovne se karte nepredaji"; File = $textureD3D12; Edits = @(
-        @{ Old = 'levels, D3D12_RESOURCE_STATE_COMMON);
+        @{ Old = '                while (pixels->fillNext());
+            }
             verifyD3D12(commands.submitAndWait(), what);'
-           New = 'levels, D3D12_RESOURCE_STATE_COMMON);' }) },
+           New = '                while (pixels->fillNext());
+            }' }) },
     @{ Name = "d3d12 nahravac: textura zustane ve stavu pro zapis"; File = $textureD3D12; Edits = @(
-        @{ Old = 'levels, D3D12_RESOURCE_STATE_COMMON);'
-           New = 'levels, D3D12_RESOURCE_STATE_COPY_SOURCE);' }) },
+        @{ Old = 'D3D12_RESOURCE_STATE_COPY_DEST : D3D12_RESOURCE_STATE_COMMON'
+           New = 'D3D12_RESOURCE_STATE_COPY_DEST : D3D12_RESOURCE_STATE_COPY_DEST' }) },
+    @{ Name = "d3d12 nahravac: vsechny urovne do nejvetsi"; File = $textureD3D12; Edits = @(
+        @{ Old = 'to.SubresourceIndex = source.level;'
+           New = '' }) },
+    @{ Name = "d3d12 nahravac: uroven z okraje tabulky misto z uhlopricky"; File = $textureD3D12; Edits = @(
+        @{ Old = 'size_t(v) * levels.levelsU + u]'
+           New = 'u]' }) },
+    @{ Name = "d3d12 nahravac: chybejici urovne se nepoznaji"; File = $textureD3D12; Edits = @(
+        @{ Old = 'if (prepared.levels.empty())'
+           New = 'if (false)' }) },
+    @{ Name = "d3d12 nahravani: kazdy nahravac ma svou frontu"; File = $uploadQueueD3D12; Edits = @(
+        @{ Old = 'last = shared;'
+           New = '' }) },
+    @{ Name = "d3d12 nahravani: fronta umi i pocitat"; File = $uploadQueueD3D12; Edits = @(
+        @{ Old = 'D3D12_COMMAND_LIST_TYPE_COPY'
+           New = 'D3D12_COMMAND_LIST_TYPE_COMPUTE' }) },
+    @{ Name = "d3d12 fronta: karta, ktera neodpovida, se neprohlasi za ztracenou"; File = $queueD3D12; Edits = @(
+        @{ Old = 'device->RemoveDevice();'
+           New = '' }) },
     @{ Name = "d3d12: uvolnena textura zanikne pred kreslenim"; File = $backendD3D12; Edits = @(
         @{ Old = 'commands.keep(std::move(texture->image));'
            New = 'texture->image.reset();' }) },
@@ -4269,7 +4294,7 @@ $mutations = @(
                 targets.remove(t);'
            New = '                targets.remove(t);' }) },
     @{ Name = "d3d12: fronta nic nepusti"; File = $queueD3D12; Edits = @(
-        @{ Old = '            if (fence->GetCompletedValue() >= submitted)
+        @{ Old = '            if (isIdle())
             {
                 kept.clear();
             }'
@@ -4935,6 +4960,101 @@ $mutations = @(
         @{ Old = 'const bool fallbackOk = textures.isValid(fallback) && !textures.get(fallback).dynamic;'
            New = 'const bool fallbackOk = textures.isValid(fallback);' }) },
 
+    @{ Name = "streaming siti: opakovany load jde do fronty znovu"; File = $meshStreaming; Edits = @(
+        @{ Old = 'if (state.loaded)
+            {
+                return true;
+            }
+            if (state.retryIn'
+           New = 'if (state.retryIn' }) },
+
+    @{ Name = "streaming siti: po selhani bez odstupu"; File = $meshStreaming; Edits = @(
+        @{ Old = 'if (state.retryIn > 0 || !send(state, true))'
+           New = 'if (!send(state, true))' }) },
+
+    @{ Name = "streaming siti: pustena sit zustane pripravena"; File = $meshStreaming; Edits = @(
+        @{ Old = '            state.loaded = false;
+            state.ready = false;'
+           New = '            state.loaded = false;' }) },
+
+    @{ Name = "streaming siti: zprava o starsim pozadavku plati"; File = $meshStreaming; Edits = @(
+        @{ Old = 'if (!slot.loaded || slot.seq != outcome.seq)'
+           New = 'if (!slot.loaded)' }) },
+
+    @{ Name = "streaming siti: po vymene backendu zustane pripravena"; File = $meshStreaming; Edits = @(
+        @{ Old = 'slot.ready = false;
+                slot.retryIn = 0;'
+           New = 'slot.retryIn = 0;' }) },
+
+    @{ Name = "streaming siti: po vymene backendu se nevyzada znovu"; File = $meshStreaming; Edits = @(
+        @{ Old = 'slot.repeat = slot.loaded;'
+           New = 'slot.repeat = false;' }) },
+
+    @{ Name = "streaming siti: rozpocet snimku se nehlida"; File = $meshStreaming; Edits = @(
+        @{ Old = 'while (uploads < maxUploads && !streaming.outcomes.full() &&'
+           New = 'while (!streaming.outcomes.full() &&' }) },
+
+    @{ Name = "streaming siti: plna fronta zprav zpravu ztrati"; File = $meshStreaming; Edits = @(
+        @{ Old = 'while (uploads < maxUploads && !streaming.outcomes.full() &&'
+           New = 'while (uploads < maxUploads &&' }) },
+
+    @{ Name = "streaming siti: selhani misto nevyprazdni"; File = $meshStreaming; Edits = @(
+        @{ Old = 'if (!ready)
+                    {'
+           New = 'if (false)
+                    {' }) },
+
+    @{ Name = "streaming siti: neplatna data dojdou do backendu"; File = $meshStreaming; Edits = @(
+        @{ Old = 'if (!mesh.isValid())'
+           New = 'if (false)' }) },
+
+    @{ Name = "streaming siti: obalka mista se zahodi"; File = $resources; Edits = @(
+        @{ Old = '            meshBoundsByIndex[slot.index] = bounds;
+            if (meshSources'
+           New = '            if (meshSources' }) },
+
+    @{ Name = "streaming siti: pripravenost textury bez ohledu na poradi"; File = $textureStreaming; Edits = @(
+        @{ Old = 'w.ready = w.loaded && w.seq == done.seq;'
+           New = 'w.ready = true;' }) },
+
+    @{ Name = "streaming siti: sit uvolnena pod rukama karte"; File = $backendD3D12; Edits = @(
+        @{ Old = '            commands.keep(std::move(*stored));
+'
+           New = '            stored->reset();
+' }) },
+
+    @{ Name = "streaming siti: krok neprevezme zpravy"; File = $logicPipeline; Edits = @(
+        @{ Old = '            meshes.beginStep(dt);'
+           New = '' }) },
+
+    @{ Name = "streaming siti: render vlakno vysledky nezapoji"; File = $renderer; Edits = @(
+        @{ Old = 'control.meshStreamer->applyResults(backend, kStreamedMeshesPerFrame);'
+           New = '' }) },
+
+    @{ Name = "streaming siti: odstup prezije vymenu backendu"; File = $meshStreaming; Edits = @(
+        @{ Old = 'slot.retryIn = 0;   // selhani patrila predchozimu backendu'
+           New = '' }) },
+
+    @{ Name = "streaming siti: sit s vlastnimi hodnotami se zapoji"; File = $backendD3D12; Edits = @(
+        @{ Old = 'if (staged->customCount != 0)'
+           New = 'if (false)' }) },
+
+    @{ Name = "d3d12 pamet karty: bez rezervy"; File = $apiD3D12; Edits = @(
+        @{ Old = 'available - kSpare >= bytes'
+           New = 'available >= bytes' }) },
+
+    @{ Name = "d3d12 pamet karty: neznama pamet se bere jako plna"; File = $apiD3D12; Edits = @(
+        @{ Old = 'available == UINT64_MAX || ('
+           New = 'false || (UINT64_MAX != available && ' }) },
+
+    @{ Name = "d3d12 pamet karty: zmensene urovne se nepocitaji"; File = $textureUploaderD3D12; Edits = @(
+        @{ Old = 'pixels + pixels / 3'
+           New = 'pixels' }) },
+
+    @{ Name = "d3d12 pamet karty: sit se nehlida"; File = $meshUploaderD3D12; Edits = @(
+        @{ Old = 'verifyVideoMemoryD3D12(connection->context, MeshD3D12::bytesOf(mesh), "streamovana sit");'
+           New = '' }) },
+
     @{ Name = "streaming: retez nahradnich textur jen o jeden krok"; File = $submit; Edits = @(
         @{ Old = 'while (resources.textureIsStreamed(t) && !backend.textureResident(t)) [[unlikely]]'
            New = 'if (resources.textureIsStreamed(t) && !backend.textureResident(t)) [[unlikely]]' }) },
@@ -4968,8 +5088,8 @@ $mutations = @(
            New = '' }) },
 
     @{ Name = "streaming: rozpocet snimku se nehlida"; File = $textureStreaming; Edits = @(
-        @{ Old = 'while (uploads < maxUploads)'
-           New = 'while (true)' }) },
+        @{ Old = 'while (uploads < maxUploads && !streaming.attached.full())'
+           New = 'while (!streaming.attached.full())' }) },
 
     @{ Name = "streaming: chyba nacteni dojde do backendu"; File = $textureStreaming; Edits = @(
         @{ Old = '{
@@ -5106,9 +5226,9 @@ $mutations = @(
            New = 'const bool hasExt = dot != std::string::npos && dot > 0;' }) },
 
     @{ Name = "logika: znacka update pred update hry"; File = $logicPipeline; Edits = @(
-        @{ Old = '            LogicStep logicStep(static_cast<float>(dt), input, textures, rendering);'
+        @{ Old = '            LogicStep logicStep(static_cast<float>(dt), input, textures, meshes, rendering);'
            New = '            markPhase(Core::LogicPhase::Update);
-            LogicStep logicStep(static_cast<float>(dt), input, textures, rendering);' }) },
+            LogicStep logicStep(static_cast<float>(dt), input, textures, meshes, rendering);' }) },
 
     @{ Name = "logika: znacka publikace chybi"; File = $logicPipeline; Edits = @(
         @{ Old = '            markPhase(Core::LogicPhase::Publish);'

@@ -602,7 +602,8 @@ namespace
         Render::LogicSnapshotBuffer<RecState> states;
         RecGame game;
         Render::TextureStreaming streaming{ resources, {} };
-        Host::LogicPipeline<RecGame> logic{ game, input, streaming, states };
+        Render::MeshStreaming meshStreaming{ resources };
+        Host::LogicPipeline<RecGame> logic{ game, input, streaming, meshStreaming, states };
 
         void start()
         {

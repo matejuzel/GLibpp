@@ -799,7 +799,8 @@ namespace
         GLibpp::Core::TaskSystem tasks(1);
         Host::SetupContext context{ resources, 1, 1, assets, tasks };
         Render::TextureStreaming streaming{ resources, {} };
-        Host::LogicPipeline<WheelGame> logic{ game, input, streaming, states };
+        Render::MeshStreaming meshStreaming{ resources };
+        Host::LogicPipeline<WheelGame> logic{ game, input, streaming, meshStreaming, states };
         logic.start(context);
 
         const WheelProfile& p = Input::kWheelProfiles[0];

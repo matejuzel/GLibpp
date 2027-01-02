@@ -550,9 +550,9 @@ namespace HostRunTest
             "Host::run: backend zije cele na render vlakne");
         check(w.shownWidth == 32, "Host::run: prezenter dostava obraz v rozmeru okna");
         check(w.hasPriority(logic, Host::ThreadPriority::Highest) && w.hasPriority(render, Host::ThreadPriority::AboveNormal)
-            && std::count_if(w.priorities.begin(), w.priorities.end(), [](const World::Priority& p) { return p.value == Host::ThreadPriority::BelowNormal; }) == 2
-            && w.priorities.size() == 4,
-            "Host::run: priority - logika nejvyssi, vykreslovani nad beznou, streamovani a vypis pod beznou");
+            && std::count_if(w.priorities.begin(), w.priorities.end(), [](const World::Priority& p) { return p.value == Host::ThreadPriority::BelowNormal; }) == 3
+            && w.priorities.size() == 5,
+            "Host::run: priority - logika nejvyssi, vykreslovani nad beznou, streamovani textur, siti a vypis pod beznou");
         check(!w.log.empty() && w.hasPriority(w.logThread, Host::ThreadPriority::BelowNormal)
             && w.logThread != r.caller && w.logThread != logic && w.logThread != render,
             "Host::run: hlaseni vypisuje platforma na vlastnim vlakne s nizkou prioritou");
@@ -929,6 +929,34 @@ namespace HostRunTest
         check(w.at("slozka programu") >= 0, "Host::run: soubory hry se hledaji i u programu");
     }
 
+    // Streamovani siti je zapojene v celem okruhu hra - pracovni vlakno - render - hra: backend
+    // bez nahravace (DIB) pozadavek odmitne a hra se to v nekterem dalsim kroku dozvi.
+    void testMeshStreamingWired()
+    {
+        World w;
+        Assets::MeshHandle slot;
+        bool asked = false;
+        bool answered = false;
+        int steps = 0;
+        w.setup = [&](Host::SetupContext& context)
+        {
+            slot = context.resources.meshRegisterStreamed({}, [] { return Geometry::MeshData{}; });
+        };
+        w.step = [&](Host::LogicStep& step)
+        {
+            if (!asked)
+            {
+                asked = step.meshes.load(slot);
+            }
+            answered = asked && !step.meshes.isLoadRequested(slot);
+            if (answered || ++steps > 300)
+            {
+                step.requestQuit();
+            }
+        };
+        check(run(w, Host::Settings{}).error.empty() && answered, "Host::run: pozadavek na sit projde pracovnim a render vlaknem a odpoved se vrati hre");
+    }
+
     // F9 (Funkce-48): jeden stisk = jeden snimek, i kdyz se drzena klavesa hlasi opakovane
     void testScreenshot()
     {
@@ -1052,6 +1080,7 @@ namespace GLibppTests
         HostRunTest::testWindowEvents();
         HostRunTest::testDeviceLost();
         HostRunTest::testDeviceLostD3D12();
+        HostRunTest::testMeshStreamingWired();
         HostRunTest::testPlatformServices();
         HostRunTest::testSetupTasks();
         HostRunTest::testScreenshot();

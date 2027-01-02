@@ -32,6 +32,7 @@ namespace GLibpp::Render
     {
         { context.device() } noexcept -> std::same_as<ID3D12Device&>;
         { context.adapterName() } noexcept -> std::same_as<const char*>;   // UTF-8, do logu
+        { context.freeVideoMemory() } noexcept -> std::same_as<uint64_t>;   // bajtu; UINT64_MAX = neni zname
     };
 
     // Proc volani selhalo, do vyjimky nebo hlaseni.
@@ -107,6 +108,21 @@ namespace GLibpp::Render
         {
             throw std::runtime_error("Direct3D 12: " + what + ": " + failureTextD3D12(result));
         }
+    }
+
+    // Vejde se streamovany obsah do pameti karty? Kdyz ne, vyjimka. Preplnenou pamet by
+    // Windows zacaly presouvat do pameti pocitace a kresleni by stalo; radsi zustane
+    // nahradni obsah. Rezerva je na targety a na ostatni programy.
+    template <D3D12Context Context>
+    void verifyVideoMemoryD3D12(const Context& context, uint64_t bytes, const std::string& what)
+    {
+        constexpr uint64_t kSpare = uint64_t(512) << 20;
+        const uint64_t available = context.freeVideoMemory();
+        if (available == UINT64_MAX || (available >= kSpare && available - kSpare >= bytes))
+        {
+            return;
+        }
+        throw std::runtime_error("Direct3D 12: " + what + ": na karte zbyva jen " + std::to_string(available >> 20) + " MB");
     }
 
 }

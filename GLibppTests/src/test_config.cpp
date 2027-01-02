@@ -495,7 +495,7 @@ namespace GLibppTests
                 }
                 return false;
             };
-            check(rejects({ "--backend" }) && rejects({ "--backend", "gl" }) && rejects({ "--fullscreen" }),
+            check(rejects({ "--backend" }) && rejects({ "--backend", "gl" }) && rejects({ "--no-such-switch" }),
                 "backend: chybejici nebo neplatna hodnota a neznamy argument jsou chyba");
             AppConfig none;
             applyArguments(none, {});

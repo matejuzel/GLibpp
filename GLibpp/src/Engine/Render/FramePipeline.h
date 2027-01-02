@@ -296,7 +296,15 @@ namespace GLibpp::Render
             uploaded = true;
 
             resources.freeze();
-            resources.meshForEach([&](Assets::MeshHandle h, const Geometry::MeshData& m) { backend.meshRegister(h, m); });
+            resources.meshForEach([&](Assets::MeshHandle h, const Geometry::MeshData& m)
+            {
+                if (resources.meshIsStreamed(h))
+                {
+                    backend.meshReserve(h);
+                    return;
+                }
+                backend.meshRegister(h, m);
+            });
             resources.materialForEach([&](const Assets::Material& m) { backend.vertexShaderRegister(*m.vertexShader); });
             resources.textureForEach([&](Assets::TextureHandle h, const Assets::TextureData& t) { backend.textureRegister(h, t); });
             resources.textureStreamedForEach([&](Assets::TextureHandle h) { backend.textureReserve(h); });

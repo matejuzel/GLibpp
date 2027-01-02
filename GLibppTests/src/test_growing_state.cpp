@@ -192,7 +192,8 @@ namespace GrowingTest
         Render::LogicSnapshotBuffer<SwarmState> states;
         Input::InputState input;
         Render::TextureStreaming streaming{ resources, {} };
-        Host::LogicPipeline<SwarmGame> logic{ game, input, streaming, states };
+        Render::MeshStreaming meshStreaming{ resources };
+        Host::LogicPipeline<SwarmGame> logic{ game, input, streaming, meshStreaming, states };
         std::unique_ptr<Pipeline> pipeline;
         double tick = 0.0;
 

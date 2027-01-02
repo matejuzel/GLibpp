@@ -8,6 +8,7 @@
 #include <dxgi1_6.h>
 #include <wrl/client.h>
 
+#include <cstdint>
 #include <cstdio>
 #include <stdexcept>
 
@@ -29,6 +30,7 @@ namespace GLibpp::Platform
     class ContextD3D12Of
     {
         Microsoft::WRL::ComPtr<ID3D12Device> d3d;
+        Microsoft::WRL::ComPtr<IDXGIAdapter3> memoryOf;   // prazdny = Windows pamet karty nesdeli
         char name[256] = "?";
 
     public:
@@ -90,6 +92,18 @@ namespace GLibpp::Platform
             return name;
         }
 
+        // Kolik bajtu vlastni pameti karty si program smi jeste vzit, nez ji Windows zacnou
+        // presouvat do pameti pocitace. UINT64_MAX = neni zname. Z kterehokoli vlakna.
+        uint64_t freeVideoMemory() const noexcept
+        {
+            DXGI_QUERY_VIDEO_MEMORY_INFO info{};
+            if (!memoryOf || FAILED(memoryOf->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &info)) || info.Budget == 0)
+            {
+                return UINT64_MAX;
+            }
+            return info.Budget > info.CurrentUsage ? info.Budget - info.CurrentUsage : 0;
+        }
+
     private:
 
         HRESULT open(IDXGIAdapter1& adapter) noexcept
@@ -98,6 +112,7 @@ namespace GLibpp::Platform
             DXGI_ADAPTER_DESC1 desc{};
             if (SUCCEEDED(result) && SUCCEEDED(adapter.GetDesc1(&desc)))
             {
+                adapter.QueryInterface(IID_PPV_ARGS(&memoryOf));
                 WideCharToMultiByte(CP_UTF8, 0, desc.Description, -1, name, int(sizeof(name)), nullptr, nullptr);
             }
             return result;

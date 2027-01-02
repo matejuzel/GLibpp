@@ -7,6 +7,7 @@
 #include "Screenshot.h"
 #include "Telemetry.h"
 #include "TextureStreaming.h"
+#include "MeshStreaming.h"
 #include <atomic>
 #include <cstdint>
 #include <functional>
@@ -123,6 +124,9 @@ namespace GLibpp::Render
         // zapoji hotove nahrane textury a provede pusteni (applyResults);
         // nullptr = nic
         TextureStreamer<Backend>* textureStreamer = nullptr;
+
+        // totez pro streamovane site (Streaming-20)
+        MeshStreamer<Backend>* meshStreamer = nullptr;
     };
 
     // kolik streamovanych textur smi smycka zapojit za jeden snimek. Se
@@ -130,6 +134,9 @@ namespace GLibpp::Render
     // levne; bez nej (DIB) je to kopie desitek az stovek MB (0,5 m/px blok
     // ~80 MB), vic naraz by snimek protahlo
     constexpr uint32_t kStreamedUploadsPerFrame = 1;
+
+    // totez pro site; zapojeni je jen presun ukazatele
+    constexpr uint32_t kStreamedMeshesPerFrame = 8;
 
     // Nastaveni vykreslovaci smycky. Plni je aplikace (demo z configu) a
     // Renderer si drzi kopii - zadne citani configu za behu. Nastaveni
@@ -506,10 +513,11 @@ namespace GLibpp::Render
                 {
                     control.textureStreamer->applyResults(backend, kStreamedUploadsPerFrame);
                 }
+                if (control.meshStreamer)
+                {
+                    control.meshStreamer->applyResults(backend, kStreamedMeshesPerFrame);
+                }
                 mark(Core::FramePhase::Streaming);
-                // budouci seam pro MESHE vznikle za behu (Streaming-2): stejny
-                // vzor - fronta z logiky (Core::SpscQueue), registrace a nahrani
-                // az tady na render vlakne, mezi snimky
 
                 if (ResizeRequest rq; control.links.resizeRequest.consume(rq) && pipeline.needsResize(rq.width, rq.height))
                 {

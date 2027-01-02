@@ -27,6 +27,7 @@ namespace GLibpp::Render
     class MeshD3D12
     {
         ComPtr<ID3D12Resource> newPositions, newUvs, newNormals, newColors, newCustom;   // po update misto puvodnich dat
+        ComPtr<ID3D12Resource> own;   // jen streamovana sit
         size_t vertexCount = 0;
 
         static_assert(sizeof(Vec4) == 4 * sizeof(float));   // shader je cte jako float4
@@ -44,54 +45,60 @@ namespace GLibpp::Render
 
         MeshD3D12(MeshMemoryD3D12& memory, CommandQueueD3D12& commands, const Geometry::MeshData& mesh)
         {
-            if (mesh.indices.empty())
+            fill(mesh, [&](size_t bytes, const std::string& what)
+            {
+                return memory.place(commands, bytes, what);
+            });
+        }
+
+        // Streamovana sit: ma vlastni pamet, kterou se zanikem vrati, a vznika mimo kreslici
+        // vlakno s jeho vlastni frontou. Vrati se, az karta kopii dokonci; selhani hazi.
+        MeshD3D12(ID3D12Device& device, CommandQueueD3D12& commands, const Geometry::MeshData& mesh)
+        {
+            ComPtr<ID3D12Resource> copy;
+            size_t size = 0;
+            std::string what;
+            fill(mesh, [&](size_t bytes, const std::string& text)
+            {
+                size = bytes;
+                what = text;
+                const D3D12_RANGE nothing{ 0, 0 };   // procesor z ni necte
+                void* mapped = nullptr;
+                verifyD3D12(createBufferD3D12(device, D3D12_HEAP_TYPE_DEFAULT, bytes, own), what);
+                verifyD3D12(createBufferD3D12(device, D3D12_HEAP_TYPE_UPLOAD, bytes, copy), what);
+                verifyD3D12(copy->Map(0, &nothing, &mapped), what);
+                return MeshMemoryD3D12::Piece{ mapped, own->GetGPUVirtualAddress() };
+            });
+            if (size == 0)
             {
                 return;
             }
-            if (mesh.indices.size() > UINT32_MAX)
+            copy->Unmap(0, nullptr);
+            ID3D12GraphicsCommandList* const list = commands.list();
+            if (!list)
             {
-                throw std::runtime_error("Direct3D 12: mesh ma vic indexu, nez jde nakreslit");
+                verifyD3D12(E_FAIL, what);
             }
+            // kdyby karta nedokoncila kopii, drzi pamet fronta, i kdyz sit vyjimkou zanikne
+            commands.keep(std::make_shared<ComPtr<ID3D12Resource>>(own));
+            commands.keep(std::make_shared<ComPtr<ID3D12Resource>>(copy));
+            // do cteni prejde buffer ze stavu COMMON v kreslici fronte sam
+            list->CopyBufferRegion(own.Get(), 0, copy.Get(), 0, size);
+            verifyD3D12(commands.submitAndWait(), what);
+        }
 
-            const std::vector<float> zeros(mesh.uvs.empty() ? mesh.positions.size() * 2 : 0, 0.0f);
-            const std::vector<float>& uvData = mesh.uvs.empty() ? zeros : mesh.uvs;
-            size_t bytes = 0;
-            const size_t positionsAt = reserve(bytes, mesh.positions);
-            const size_t indicesAt = reserve(bytes, mesh.indices);
-            const size_t uvsAt = reserve(bytes, uvData);
-            const size_t normalsAt = reserve(bytes, mesh.normals);
-            const size_t colorsAt = reserve(bytes, mesh.colors);
-            const size_t customAt = reserve(bytes, mesh.custom);
+        // kolik pameti karty sit zabere (bez zarovnani)
+        static uint64_t bytesOf(const Geometry::MeshData& mesh) noexcept
+        {
+            const size_t floats = mesh.positions.size() * 2 + mesh.normals.size() + mesh.custom.size();   // UV ma kazdy mesh
+            return mesh.positions.size() * sizeof(Vec4) + mesh.indices.size() * sizeof(uint32_t) + floats * sizeof(float)
+                + mesh.colors.size() * sizeof(uint32_t);
+        }
 
-            const std::string what = "mesh o " + std::to_string(bytes) + " B nejde nahrat";
-            const MeshMemoryD3D12::Piece place = memory.place(commands, bytes, what);
-            void* const mapped = place.data;
-            write(mapped, positionsAt, mesh.positions);
-            write(mapped, indicesAt, mesh.indices);
-            write(mapped, uvsAt, uvData);
-            write(mapped, normalsAt, mesh.normals);
-            write(mapped, colorsAt, mesh.colors);
-            write(mapped, customAt, mesh.custom);
-
-            const D3D12_GPU_VIRTUAL_ADDRESS start = place.address;
-            positions = start + positionsAt;
-            indices = start + indicesAt;
-            uvs = start + uvsAt;
-            if (!mesh.normals.empty())
-            {
-                normals = start + normalsAt;
-            }
-            if (!mesh.colors.empty())
-            {
-                colors = start + colorsAt;
-            }
-            if (!mesh.custom.empty())
-            {
-                custom = start + customAt;
-                customCount = mesh.customCount;
-            }
-            indexCount = uint32_t(mesh.indices.size());
-            vertexCount = mesh.positions.size();
+        // pamet jen teto site; prazdna = lezi ve spolecne (MeshMemoryD3D12)
+        ID3D12Resource* ownMemory() const noexcept
+        {
+            return own.Get();
         }
 
         // Nove polohy, UV, normaly, barvy a vlastni hodnoty; jine pocty nez pri vzniku se preskoci,
@@ -128,6 +135,60 @@ namespace GLibpp::Render
         MeshD3D12& operator=(const MeshD3D12&) = delete;
 
     private:
+
+        // Zapise sit do mista, ktere da placeFor(bajtu, text pro selhani), a zapamatuje si, kde co je.
+        template <typename PlaceFor>
+        void fill(const Geometry::MeshData& mesh, PlaceFor&& placeFor)
+        {
+            if (mesh.indices.empty())
+            {
+                return;
+            }
+            if (mesh.indices.size() > UINT32_MAX)
+            {
+                throw std::runtime_error("Direct3D 12: mesh ma vic indexu, nez jde nakreslit");
+            }
+
+            const std::vector<float> zeros(mesh.uvs.empty() ? mesh.positions.size() * 2 : 0, 0.0f);
+            const std::vector<float>& uvData = mesh.uvs.empty() ? zeros : mesh.uvs;
+            size_t bytes = 0;
+            const size_t positionsAt = reserve(bytes, mesh.positions);
+            const size_t indicesAt = reserve(bytes, mesh.indices);
+            const size_t uvsAt = reserve(bytes, uvData);
+            const size_t normalsAt = reserve(bytes, mesh.normals);
+            const size_t colorsAt = reserve(bytes, mesh.colors);
+            const size_t customAt = reserve(bytes, mesh.custom);
+
+            const std::string what = "mesh o " + std::to_string(bytes) + " B nejde nahrat";
+            const MeshMemoryD3D12::Piece place = placeFor(bytes, what);
+            void* const mapped = place.data;
+            write(mapped, positionsAt, mesh.positions);
+            write(mapped, indicesAt, mesh.indices);
+            write(mapped, uvsAt, uvData);
+            write(mapped, normalsAt, mesh.normals);
+            write(mapped, colorsAt, mesh.colors);
+            write(mapped, customAt, mesh.custom);
+
+            const D3D12_GPU_VIRTUAL_ADDRESS start = place.address;
+            positions = start + positionsAt;
+            indices = start + indicesAt;
+            uvs = start + uvsAt;
+            if (!mesh.normals.empty())
+            {
+                normals = start + normalsAt;
+            }
+            if (!mesh.colors.empty())
+            {
+                colors = start + colorsAt;
+            }
+            if (!mesh.custom.empty())
+            {
+                custom = start + customAt;
+                customCount = mesh.customCount;
+            }
+            indexCount = uint32_t(mesh.indices.size());
+            vertexCount = mesh.positions.size();
+        }
 
         template <typename T>
         static void replace(ID3D12Device& device, CommandQueueD3D12& commands, ComPtr<ID3D12Resource>& current,

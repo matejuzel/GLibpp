@@ -7,6 +7,7 @@
 #include "ResourceManager.h"
 #include "TaskSystem.h"
 #include "TextureStreaming.h"
+#include "MeshStreaming.h"
 
 #include <concepts>
 #include <cstdint>
@@ -63,16 +64,20 @@ namespace GLibpp::Host
         // Nikdy neceka; kontrakt u Render::TextureStreaming.
         Render::TextureStreaming& textures;
 
+        // streamovane site (backlog Streaming-20): load / release / isReady mist z
+        // meshRegisterStreamed. Kontrakt u Render::MeshStreaming.
+        Render::MeshStreaming& meshes;
+
         // Cim se prave kresli a co z efektu je videt (Engine-35). Mezi dvema
         // kroky se muze zmenit (vymena backendu z konzole). V setup jeste znamo
         // neni; pri stavbe snimku totez rika FrameInfo::features.
         const Render::RenderingInfo rendering;
 
         // Vytvari ho LogicPipeline pro kazdy krok (testy her ho stavi
-        // rucne); input a textures musi krok prezit. Hra ho jen dostava.
-        LogicStep(float dt, const Input::InputState& input, Render::TextureStreaming& textures,
+        // rucne); input, textures a meshes musi krok prezit. Hra ho jen dostava.
+        LogicStep(float dt, const Input::InputState& input, Render::TextureStreaming& textures, Render::MeshStreaming& meshes,
                   const Render::RenderingInfo& rendering = {}) noexcept
-            : dt(dt), input(input), textures(textures), rendering(rendering) {}
+            : dt(dt), input(input), textures(textures), meshes(meshes), rendering(rendering) {}
 
         LogicStep(const LogicStep&) = delete;
         LogicStep& operator=(const LogicStep&) = delete;
